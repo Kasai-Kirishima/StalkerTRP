@@ -10,7 +10,6 @@ import { getGameDateTime } from './systems/game-clock.js';
 import { createSoundEngine } from './systems/sound.js';
 import { mainStoryAction } from './systems/main-story.js';
 import { toggleArtifactBelt, removeArtifactFromBelt, repairItemCondition, ensureConditionState } from './systems/equipment-condition.js';
-import { moveScenePlayer, ensureScenePosition } from './systems/movement.js';
 import { togglePda } from './systems/pda-navigation.js';
 import { advanceNavigation, navigateTo, clearNavigationTarget } from './systems/navigation.js';
 import { connectConfiguredSupabase, isDefaultOnlineConfigured, createOnlineServer, refreshOnlineServers, joinOnlineServer, leaveOnlineServer, disconnectSupabase, updateOnlinePresence, sendOnlineChat } from './systems/online.js';
@@ -27,10 +26,7 @@ delete state.settings.npcAiEndpoint;
 state.ui = { ...(state.ui||{}), tab:'location', pdaOpen:false, modal:null, notification:'', tradeNpcId:null, mapLocationId:null, encyclopediaCategory:state.ui?.encyclopediaCategory||'locations', helpTopic:state.ui?.helpTopic||'basics' };
 let previousScreen = 'menu';
 let toastTimer = null;
-let movementTimer = null;
 let onlineRefreshTimer = null;
-let movementVector = { x: 0, y: 0 };
-let movementSaveCounter = 0;
 const soundEngine = createSoundEngine(() => state.settings || {});
 
 function persist() {
@@ -56,7 +52,6 @@ function persist() {
       player_name:character?.name||'Гость', character_name:character?.name||'Гость',
       faction:state.game?.player?.faction||character?.faction||'loner',
       location_id:state.game?.locationId||null, current_area_id:state.game?.currentAreaId||null,
-      scene_x:Number(state.game?.player?.scenePosition?.x ?? 12), scene_y:Number(state.game?.player?.scenePosition?.y ?? 0)
     });
   }
 }
@@ -79,16 +74,13 @@ function toast(message, kind='info') {
 async function joinGameServer(server) {
   const character=state.characters.find(entry=>entry.id===state.activeCharacterId) || state.characters[0] || null;
   const playerId=state.online.playerId || globalThis.crypto?.randomUUID?.() || `player-${Date.now()}-${Math.random().toString(36).slice(2,8)}`;
-  const initialPosition=state.game?.player?.scenePosition||character?.game?.player?.scenePosition||{x:12,y:0};
   const player={
     player_id:playerId,
     player_name:character?.name||'Гость',
     character_name:character?.name||'Гость',
     faction:character?.faction||'loner',
     location_id:state.game?.locationId||character?.game?.locationId||null,
-    current_area_id:state.game?.currentAreaId||character?.game?.currentAreaId||null,
-    scene_x:Number(initialPosition.x??12),
-    scene_y:Number(initialPosition.y??0)
+    current_area_id:state.game?.currentAreaId||character?.game?.currentAreaId||null
   };
   const joined=await joinOnlineServer(server.id,player,{
     onPlayersChanged:players=>{
@@ -428,93 +420,9 @@ function applyActionResult(result) {
   render();
 }
 
-function movementAllowed() {
-  return state.screen === 'game' && !!state.game && state.ui.tab === 'location' &&
-    !state.ui.pdaOpen && !state.ui.modal && !state.game.dialogueNpcId && !state.game.activeEncounter;
-}
-
-function refreshMovementVector() {
-  if (movementTimer) return;
-  movementTimer = setInterval(() => {
-    if (!movementAllowed() || (!movementVector.x && !movementVector.y)) { stopMovement(); return; }
-    const result = moveScenePlayer(state.game, movementVector.x, movementVector.y);
-    if (!result.ok) return;
-    const actor = document.querySelector('.scene-player-actor');
-    if (actor) { actor.style.left = `${result.x}%`; actor.style.bottom = `${result.y}%`; }
-    movementSaveCounter++;
-    if (movementSaveCounter >= 8) { movementSaveCounter = 0; persist(); }
-  }, 90);
-}
-
-function stopMovement() {
-  if (movementTimer) clearInterval(movementTimer);
-  movementTimer = null;
-  movementVector = { x: 0, y: 0 };
-  if (state.game) persist();
-}
-
-const movementKeyMap = {
-  KeyW:[0,1], ArrowUp:[0,1], KeyS:[0,-1], ArrowDown:[0,-1],
-  KeyA:[-1,0], ArrowLeft:[-1,0], KeyD:[1,0], ArrowRight:[1,0]
-};
-const heldMovementKeys = new Set();
-function updateKeyboardMovement() {
-  let x=0, y=0;
-  for (const code of heldMovementKeys) { const vector=movementKeyMap[code]; if (vector) { x+=vector[0]; y+=vector[1]; } }
-  movementVector={x:Math.sign(x),y:Math.sign(y)};
-  if (movementVector.x || movementVector.y) refreshMovementVector();
-  else stopMovement();
-}
-window.addEventListener('keydown', event => {
-  const vector=movementKeyMap[event.code];
-  if (!vector || !movementAllowed()) return;
-  const target=event.target;
-  if (target?.matches?.('input,textarea,select,[contenteditable="true"]')) return;
-  event.preventDefault();
-  heldMovementKeys.add(event.code);
-  updateKeyboardMovement();
-});
-window.addEventListener('keyup', event => {
-  if (!movementKeyMap[event.code]) return;
-  heldMovementKeys.delete(event.code);
-  updateKeyboardMovement();
-});
-window.addEventListener('blur', () => { heldMovementKeys.clear(); stopMovement(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { heldMovementKeys.clear(); stopMovement(); } });
-
-root.addEventListener('pointerdown', event => {
-  const control=event.target.closest('[data-move-x], [data-move-y]');
-  if (!control || !movementAllowed()) return;
-  const x=Number(control.dataset.moveX)||0, y=Number(control.dataset.moveY)||0;
-  movementVector={x,y};
-  control.dataset.moveConsumed='1';
-  moveScenePlayer(state.game,x,y);
-  const actor=document.querySelector('.scene-player-actor');
-  const position=ensureScenePosition(state.game);
-  if(actor){actor.style.left=`${position.x}%`;actor.style.bottom=`${position.y}%`;}
-  refreshMovementVector();
-  event.preventDefault();
-});
-const endPointerMovement = event => {
-  if (event?.target?.closest?.('[data-move-x], [data-move-y]')) {
-    event.target.closest('[data-move-x], [data-move-y]').dataset.moveConsumed='0';
-  }
-  if (!heldMovementKeys.size) stopMovement(); else updateKeyboardMovement();
-};
-window.addEventListener('pointerup', endPointerMovement);
-window.addEventListener('pointercancel', endPointerMovement);
+// Scene movement is command-driven: text actions and the PDA route panel are the only ways to travel.
 
 root.addEventListener('click', (event) => {
-  const moveCandidate=event.target.closest('[data-move-x], [data-move-y]');
-  const moveControl=moveCandidate && moveCandidate.dataset && ('moveX' in moveCandidate.dataset || 'moveY' in moveCandidate.dataset) ? moveCandidate : null;
-  if (moveControl) {
-    if (moveControl.dataset.moveConsumed==='1') { moveControl.dataset.moveConsumed='0'; return; }
-    if (!movementAllowed()) return;
-    const result=moveScenePlayer(state.game,Number(moveControl.dataset.moveX)||0,Number(moveControl.dataset.moveY)||0);
-    const actor=document.querySelector('.scene-player-actor');
-    if(actor&&result.ok){actor.style.left=`${result.x}%`;actor.style.bottom=`${result.y}%`;persist();}
-    return;
-  }
   const button=event.target.closest('[data-action]');
   if (!button || button.disabled) return;
   soundEngine.play('ui');
@@ -1121,6 +1029,6 @@ setInterval(()=>{
   updateClockDisplays();
 },15000);
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=4631').catch(()=>{}));
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=4640').catch(()=>{}));
 }
 render();

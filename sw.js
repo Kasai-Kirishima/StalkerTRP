@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cordon-pda-v4631-supabase-live';
+const CACHE_NAME = 'cordon-pda-v4640-dialogue-text-navigation';
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -6,7 +6,6 @@ const APP_SHELL = [
   "./src/systems/online.js",
   "./src/config/online-config.js",
   "./supabase/schema.sql",
-  "./src/systems/movement.js",
   "./src/systems/pda-navigation.js",
   "./src/systems/navigation.js",
   "./manifest.webmanifest",

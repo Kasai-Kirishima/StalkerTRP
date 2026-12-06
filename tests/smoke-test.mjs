@@ -4,7 +4,6 @@ import { createGame, travelTo, talkToNpc, getStalkerById, getAvailableStalkers, 
 import { addItem, getWeight, canFitLoadout, countItem, useItem, transferItem, dropItemToWorld, pickupDroppedItem } from '../src/systems/inventory.js';
 import { beginEncounter, beginWolfDogPack, playerAttack, getBestWeapon, flee } from '../src/systems/combat.js';
 import { getItemCondition, damageItemCondition, getRepairCost, repairItemCondition, toggleArtifactBelt, removeArtifactFromBelt } from '../src/systems/equipment-condition.js';
-import { ensureScenePosition, moveScenePlayer } from '../src/systems/movement.js';
 import { togglePda } from '../src/systems/pda-navigation.js';
 import { advanceNavigation, getNavigationPlan, navigateTo, setNavigationTarget, clearNavigationTarget } from '../src/systems/navigation.js';
 import { getMainStoryQuest, mainStoryAction, resolveMainStoryEncounter } from '../src/systems/main-story.js';
@@ -47,33 +46,30 @@ assert.ok(!ITEMS.some(item=>/янтарь/i.test(item.name)),'processed cheese �
 assert.ok(!NPCS.some(npc=>(npc.stockIds||[]).some(id=>/янтарь/i.test(id))),'processed cheese must not appear in trader stock');
 
 
-// v4.4.1: the 2D scene now has actual keyboard and touch movement, not a static player sprite.
-const walkingGame=createGame({name:'Проверка ходьбы',faction:'loner'},[],START_BUDGET);
-assert.deepEqual(ensureScenePosition(walkingGame),{x:12,y:0});
-const firstStep=moveScenePlayer(walkingGame,1,1);
-assert.equal(firstStep.ok,true,'the player should move diagonally in the 2D scene');
-assert.ok(firstStep.x>12 && firstStep.y>0,'walking should update both scene coordinates');
-for(let i=0;i<100;i++) moveScenePlayer(walkingGame,1,0);
-assert.ok(walkingGame.player.scenePosition.x<=92,'the player must stay inside the scene bounds');
-walkingGame.activeEncounter={type:'stalker',hp:10,maxHp:10};
-const frozenPosition={...walkingGame.player.scenePosition};
-assert.equal(moveScenePlayer(walkingGame,-1,0).ok,false,'free movement is suspended during encounter turns');
-assert.deepEqual(walkingGame.player.scenePosition,frozenPosition,'a blocked move must not change scene position');
+// v4.6.4: the local player is not drawn in their own 2D scene; only remote players are visible.
 const movementMain=fs.readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
 const movementViews=fs.readFileSync(new URL('../src/ui/views.js',import.meta.url),'utf8');
-assert.match(movementMain,/window\.addEventListener\('keydown'/,'desktop movement keys must be wired');
-assert.match(movementMain,/data-move-x/,'touch movement buttons must be handled');
-assert.match(movementViews,/scene-walk-controls/,'the 2D scene must display a movement pad');
+assert.doesNotMatch(movementMain,/movementKeyMap|data-move-x|moveScenePlayer|window\.addEventListener\('keydown'/,'keyboard and directional-pad movement must be removed');
+assert.doesNotMatch(movementViews,/scene-walk-controls|scene-walk-pad|scene-player-actor/,'the scene must not draw a local player sprite or directional controls');
+const movementCss=fs.readFileSync(new URL('../styles.css',import.meta.url),'utf8');
+assert.doesNotMatch(movementCss,/scene-walk-controls|scene-walk-pad|scene-player-actor/,'old directional-control and self-avatar styles must be removed entirely');
+assert.doesNotMatch(movementMain,/scenePosition|scene_x:|scene_y:/,'local players no longer publish walk-pad scene coordinates');
+assert.match(movementViews,/scene-actor-online/,'other players must remain visible to the current player');
+const hiddenSelfGame=createGame({name:'Локальный Персонаж',faction:'loner'},[],START_BUDGET);
+hiddenSelfGame.locationId='rookie-village';
+const hiddenSelfMarkup=renderGame({game:hiddenSelfGame,characters:[{id:'self-test',name:'Локальный Персонаж',faction:'loner'}],activeCharacterId:'self-test',settings:{},ui:{pdaOpen:false,tab:'location'},online:{currentServer:{id:'room-1'},playerId:'self-id',players:[{player_id:'self-id',player_name:'Локальный Персонаж',location_id:'rookie-village'},{player_id:'remote-id',player_name:'Другой Сталкер',location_id:'rookie-village',current_area_id:null}]}});
+assert.ok(hiddenSelfMarkup.includes('Другой Сталкер') && hiddenSelfMarkup.includes('scene-actor-online'),'remote player must be drawn in the 2D scene');
+const localActorsLayer=hiddenSelfMarkup.match(/<div class=\"scene-actors-layer\"[^>]*>([\s\S]*?)<\/div>/)?.[1]||'';
+assert.ok(!localActorsLayer.includes('Локальный Персонаж') && !localActorsLayer.includes('scene-player-actor'),'local player must never be drawn on their own location background');
 const navigationGame=createGame({name:'КПК тест',faction:'loner'},[],START_BUDGET);
 const navigationUi={pdaOpen:false,tab:'map'};
 assert.deepEqual(togglePda(navigationUi,navigationGame),{ok:true,open:true,tab:'map'});
-assert.deepEqual(togglePda(navigationUi,navigationGame),{ok:true,open:false,tab:'location'},'closing the PDA must return to the walkable location scene');
-walkingGame.activeEncounter=null;
+assert.deepEqual(togglePda(navigationUi,navigationGame),{ok:true,open:false,tab:'location'},'closing the PDA must return to the location scene while movement remains text/PDA-driven');
 const encounterUi={pdaOpen:false,tab:'location'};
-walkingGame.activeEncounter={type:'stalker'};
-assert.equal(togglePda(encounterUi,walkingGame).ok,false,'the PDA remains unavailable during turn-based encounters');
+navigationGame.activeEncounter={type:'stalker'};
+assert.equal(togglePda(encounterUi,navigationGame).ok,false,'the PDA remains unavailable during turn-based encounters');
 assert.equal(encounterUi.tab,'location');
-walkingGame.activeEncounter=null;
+navigationGame.activeEncounter=null;
 
 // v4.5.1: movement can be initiated by free text, local sub-location names and the PDA route panel.
 const routeRandomBefore=Math.random; Math.random=()=>.999;
@@ -92,6 +88,7 @@ assert.equal(textNavigationGame.player.navigationTargetId,navDestination.id,'the
 const planAfterFirstLeg=getNavigationPlan(textNavigationGame);
 assert.ok(planAfterFirstLeg?.remaining>0,'the PDA should be able to show remaining route legs');
 assert.equal(processPlayerAction(textNavigationGame,'иду туда').action,'navigate-continue','«иду туда» should continue the active route without requiring a repeated destination name');
+assert.equal(processPlayerAction(textNavigationGame,'пошёл дальше').action,'navigate-continue','«пошёл дальше» should continue the active route using text only');
 let routeGuard=0;
 while(textNavigationGame.player.navigationTargetId && routeGuard++<LOCATIONS.length+2) {
   const result=advanceNavigation(textNavigationGame);
@@ -121,6 +118,16 @@ const localAreaGame=createGame({name:'Внутреннее перемещени�
 const localAreaMove=processPlayerAction(localAreaGame,'иду к домику');
 assert.equal(localAreaGame.currentAreaId,'village-house','text walking should enter a named sublocation in the current scene');
 assert.ok(localAreaMove.message.includes('Заброшенный домик'));
+const cellarTextGame=createGame({name:'В подвал',faction:'loner'},[],START_BUDGET);
+cellarTextGame.locationId='rookie-village';
+const cellarCommand=processPlayerAction(cellarTextGame,'пошёл в подвал');
+assert.equal(cellarTextGame.currentAreaId,'village-basement','the text command «пошёл в подвал» must enter the village basement');
+assert.match(cellarCommand.message,/подвал старого дома/i);
+const villageTextGame=createGame({name:'В деревню',faction:'loner'},[],START_BUDGET);
+villageTextGame.locationId='stop';
+const villageCommand=processPlayerAction(villageTextGame,'пошёл в деревню');
+assert.equal(villageCommand.action,'navigate','the text command «пошёл в деревню» must start a PDA-style route');
+assert.equal(villageCommand.targetLocationId,'rookie-village');
 const distantNpcRouteCommand=processPlayerAction(namedNpcRouteGame,'поговорить с Сидоровичем');
 assert.equal(distantNpcRouteCommand.action,'navigate-npc','talking to an NPC in another location should route the player there first');
 assert.equal(distantNpcRouteCommand.npcId,'sidorovich');
@@ -417,11 +424,11 @@ for (const faction of FACTIONS) {
 
 // Starter economy supports a practical multi-item kit and distinct leather jacket/cosukha art.
 assert.equal(START_BUDGET,5000,'starting budget should allow one practical faction kit without funding an advanced loadout');
-assert.ok(fs.readFileSync(new URL('../src/main.js',import.meta.url),'utf8').includes("sw.js?v=4631"),'service worker registration URL should refresh with the release');
+assert.ok(fs.readFileSync(new URL('../src/main.js',import.meta.url),'utf8').includes("sw.js?v=4640"),'service worker registration URL should refresh with the release');
 const mainModuleSource=fs.readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
 const serviceWorkerSource=fs.readFileSync(new URL('../sw.js',import.meta.url),'utf8');
 assert.ok(!serviceWorkerSource.includes('bundled-music')&&!serviceWorkerSource.includes('radio-stations')&&!serviceWorkerSource.includes('music-archive'),'music and radio modules must be completely removed from the offline shell');
-assert.ok(serviceWorkerSource.includes('cordon-pda-v4631-supabase-live'),'service worker cache name should identify the no-player-config release');
+assert.ok(serviceWorkerSource.includes('cordon-pda-v4640-dialogue-text-navigation'),'service worker cache name should identify the no-player-config release');
 assert.ok(serviceWorkerSource.includes('./src/config/online-config.js'),'offline shell should cache the one-time online deployment config');
 const swUrl=new URL('../sw.js',import.meta.url);
 const precachePaths=[...serviceWorkerSource.matchAll(/\"(\.\/[^\"]+)\"/g)].map(match=>match[1]);
@@ -1098,6 +1105,80 @@ for(const [phrase,expectedIntent] of npcTopicCases){
   assert.equal(generated.intent,expectedIntent,`NPC should understand: ${phrase}`);
   assert.ok(generated.answer.length>35,`NPC should give a substantive answer to: ${phrase}`);
 }
+
+// v4.6.4: 100 varied player questions are classified and receive context-backed answers.
+const eventQuestionCases={
+  event_report:[
+    'что тут произошло','что здесь случилось','что было за последний час','какие события были недавно','что нового на этом месте',
+    'кто недавно приходил','кто проходил мимо','откуда был шум','почему недавно звучала сирена','что за предупреждение было по радио',
+    'что случилось пока меня не было','какие происшествия были на кордоне','что творилось сегодня','что я пропустил здесь','какие новости у местных',
+    'что случилось на дороге','есть новые сообщения','что пишут в журнале','расскажи что происходило','были ли сегодня проблемы'
+  ],
+  local_people:[
+    'кто сейчас в этой локации','какие люди сейчас на месте','с кем можно поговорить','кто сейчас в помещении','кто обитает в этой точке',
+    'кто из сталкеров сейчас здесь','кто находится рядом со мной','кто есть в этой комнате','кто стоит у костра','кто сейчас в деревне',
+    'кого можно встретить на базе','какие сталкеры здесь собрались','есть знакомые поблизости','кто из местных неподалёку','кто сейчас на территории',
+    'кто находится в этом здании','кто дежурит поблизости','кто сейчас в лагере','кто ещё остался здесь','есть ли здесь другие люди'
+  ],
+  world_state:[
+    'есть ли опасность сейчас','как сейчас на месте','что с обстановкой на кордоне','спокойно ли здесь','что случилось вокруг сегодня',
+    'как выглядит ситуация сейчас','можно ли здесь спокойно отдохнуть','какая ситуация возле дороги','что творится на этой территории','насколько безопасно в этом районе',
+    'есть ли рядом опасные места','как дела на этом участке','что сейчас творится вокруг','какая обстановка возле деревни','что происходит на местности',
+    'можно ли сейчас идти дальше','что изменилось на кордоне','есть ли сейчас какие-то угрозы','как обстоят дела в округе','что мне ждать от этой локации'
+  ],
+  time_info:[
+    'сколько сейчас часов','часы сколько показывают','сейчас рано или поздно','когда станет светло','уже вечер',
+    'уже ночь','когда темнеет','сколько осталось до рассвета','когда начнется утро','сейчас еще день',
+    'сколько времени прошло','какое сейчас игровое время','когда наступит рассвет','скоро ли стемнеет','время уже позднее',
+    'сейчас глубокая ночь','сколько до утра','долго еще до вечера','какая сейчас пора суток','когда будет следующий рассвет'
+  ],
+  progress_info:[
+    'какова моя репутация','как меня оценивают сталкеры','какой у меня рейтинг','сколько я заработал репутации','что я уже успел сделать',
+    'какие заслуги у меня есть','какой статус у моего персонажа','как меня знают на кордоне','насколько я известен среди сталкеров','как изменился мой статус',
+    'сколько поручений я закончил','какое у меня положение у одиночек','хорошая ли у меня репутация','что говорят обо мне местные','какой у меня текущий ранг',
+    'насколько я продвинулся','сколько дел я выполнил','что у меня с рейтингом','как оценивают мои поступки','какие достижения записаны в кпк'
+  ]
+};
+let testedPlayerQuestions=0;
+for (const [expectedIntent,questions] of Object.entries(eventQuestionCases)) {
+  assert.equal(questions.length,20,`${expectedIntent} should have twenty real-player question variants`);
+  for (const question of questions) {
+    const eventGame=createGame({name:'Тестовый сталкер',faction:'loner'},[],START_BUDGET);
+    eventGame.locationId='rookie-village';
+    eventGame.weather='Мелкий дождь';
+    eventGame.log=[{type:'danger',text:'По радио объявили предупреждение о приближении выброса.'},{type:'system',text:'Ты добрался пешком: АТП → Деревня новичков.'}];
+    eventGame.player.rank='Бывалый'; eventGame.player.reputation=14; eventGame.player.rating=32;
+    const generated=generateDialogueReply({id:`question-${testedPlayerQuestions}`,name:'Серый',role:'Сталкер',faction:'loner'},eventGame,question);
+    assert.equal(generated.intent,expectedIntent,`NPC should classify player question «${question}» as ${expectedIntent}`);
+    assert.ok(generated.answer.length>30,`NPC answer should be meaningful for «${question}»`);
+    testedPlayerQuestions++;
+  }
+}
+assert.equal(testedPlayerQuestions,100,'the NPC test suite must cover exactly one hundred varied player questions');
+
+// Event-aware answers must use the actual current world state and recent player events.
+const emissionDialogueGame=createGame({name:'Выброс',faction:'loner'},[],START_BUDGET);
+emissionDialogueGame.emission.active=true; emissionDialogueGame.player.sheltered=false;
+const emissionQuestion=generateDialogueReply({id:'emission-npc',name:'Серый',faction:'loner'},emissionDialogueGame,'выброс сейчас идет');
+assert.equal(emissionQuestion.intent,'emission_status');
+assert.match(emissionQuestion.answer,/активен|идёт|идет/i,'NPC must react to the currently active emission');
+const findDialogueGame=createGame({name:'Находка',faction:'loner'},[],START_BUDGET);
+findDialogueGame.log=[{type:'system',text:'Найдено: Медуза.'}];
+const findQuestion=generateDialogueReply({id:'find-npc',name:'Серый',faction:'loner'},findDialogueGame,'что я недавно нашел');
+assert.equal(findQuestion.intent,'recent_find');
+assert.match(findQuestion.answer,/Медуза/i,'NPC must summarize a real recent find from the journal');
+const contextualEventGame=createGame({name:'Контекст',faction:'loner'},[],START_BUDGET);
+contextualEventGame.emission.active=true; contextualEventGame.player.sheltered=false;
+const contextualGreeting=generateDialogueReply({id:'context-event-npc',name:'Серый',faction:'loner'},contextualEventGame,'привет');
+assert.match(contextualGreeting.answer,/выброс/i,'NPC should bring up an urgent active world event even during ordinary conversation');
+const questEventGame=createGame({name:'Новое поручение',faction:'loner'},[],START_BUDGET);
+questEventGame.log=[{type:'player',text:'Принято задание «Проверка старого вагона».'}];
+const questEventGreeting=generateDialogueReply({id:'quest-event-npc',name:'Серый',faction:'loner'},questEventGame,'здравствуй');
+assert.match(questEventGreeting.answer,/взял новое дело|новое поручение/i,'NPC should react to a newly accepted quest');
+const completedEventGame=createGame({name:'Выполненное дело',faction:'loner'},[],START_BUDGET);
+completedEventGame.log=[{type:'system',text:'Задание «Проверка старого вагона» выполнено.'}];
+const completedEventGreeting=generateDialogueReply({id:'completed-event-npc',name:'Серый',faction:'loner'},completedEventGame,'привет');
+assert.match(completedEventGreeting.answer,/закрыл поручение|задание/i,'NPC should react to a completed quest');
 const rotatingNpc={id:'rotating-wolf',name:'Волк',role:'Старший сталкер',faction:'loner',lines:{}};
 const rotatingContextGame=createGame(character,[],START_BUDGET);
 const rotatingReplies=[generateDialogueReply(rotatingNpc,rotatingContextGame,'Что думаешь о мутантах?').answer,generateDialogueReply(rotatingNpc,rotatingContextGame,'Что думаешь о мутантах?').answer];

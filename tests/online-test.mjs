@@ -37,7 +37,7 @@ assert.match(sql, /No direct stash table access/, 'stash table access must stay 
 const main = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
 const views = fs.readFileSync(new URL('../src/ui/views.js', import.meta.url), 'utf8');
 assert.match(main, /disconnectSupabase/, 'the game must fully disconnect from Supabase');
-assert.match(main, /scene_x:/, 'the game must publish the player’s 2D x position');
+assert.doesNotMatch(main, /scene_x:|scene_y:|scenePosition/, 'local scene coordinates must not be published; self is hidden from the local scene');
 assert.match(main, /joined\.chat/, 'the game must load persistent chat history on join');
 assert.match(views, /scene-actor-online/, 'online players must appear in the 2D scene');
 assert.match(views, /постоянный радиоэфир/i, 'the online screen must describe persistent radio chat');

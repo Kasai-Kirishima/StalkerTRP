@@ -328,7 +328,6 @@ export function processPlayerAction(game, rawText) {
   const matchedArea=EXPLORE_SPOTS.find(spot => spot.locationId===game.locationId && spot.aliases?.some(alias=>wordFamily(text,[alias]))) || null;
   if (matchedArea && movementIntent && !exploreIntent) {
     game.currentAreaId=matchedArea.id;
-    if (game.player) game.player.scenePosition={x:12,y:0};
     return {message:`Ты направился в подлокацию «${matchedArea.name}». Теперь ты находишься здесь.`};
   }
   if (matchedSpot && (exploreIntent || /(дом|подвал|погреб|сарай|гараж|контор|кабинет|палатк|казарм|склад|ниша|вагончик|стеллаж)/.test(text))) {

@@ -1,6 +1,22 @@
-# STALKER Cordon v4.6.3 — 2D Online
+# STALKER Cordon v4.6.4 — 2D Online
 
-This release uses the existing **StalkerTRP** Supabase project as the shared online backend. The project URL and public publishable key are included in `src/config/online-config.js`; players never paste connection details.
+This release keeps the illustrated 2D game and its shared Supabase room/chat layer. The local player is not drawn on their own location background; only other connected players are shown there. Keyboard arrows, WASD and the on-screen direction pad are removed. Movement is initiated with natural-language text commands or by selecting a destination in the PDA and continuing the route there.
+
+## Text and PDA navigation
+
+Examples: `пошёл в подвал`, `пошёл в деревню`, `иду на ферму`, `иду к Волку`, `иду дальше`, `иду туда`. A command to another main location creates a route one connected leg at a time. A command to a room or sub-location changes the current sub-location. The PDA map can mark a destination, display the next waypoint and continue or cancel the route.
+
+## Expanded event-aware NPC dialogue
+
+NPCs now answer a larger set of natural phrasings, with an automated suite of 100 player questions covering recent events, people nearby, current world conditions, time of day and player progression. Additional live topics cover emission status and the last recorded find. Responses can use actual game state and journal events, including:
+
+- Emission warnings, an active emission and its end.
+- Newly accepted and completed quests.
+- Arrival at a new location and recent discoveries.
+- Current time, weather, local hazards and NPCs in the current sub-location.
+- Player rank, reputation, completed tasks, health, hunger and thirst.
+
+Ordinary greetings and conversations can also include a relevant urgent event, rather than showing unrelated canned text. The NPC's faction and identity still affect the tone of their replies.
 
 ## Player flow
 
@@ -27,7 +43,7 @@ The live project has the game tables, RLS policies, server room capacity/heartbe
 
 - Shared room browser, room creation, joining, and owner auto-join.
 - Anonymous player identity; no email or password form.
-- Realtime player Presence and 2D coordinates.
+- Realtime player Presence; other players are visible in the local 2D scene, while the local character is not drawn on their own background.
 - Persistent server-wide, faction, and current-location chat.
 - Server-side player-name resolution for chat; the message sender cannot choose a different name per message.
 - Room capacity and stale-session cleanup.
@@ -57,4 +73,4 @@ Then open `http://localhost:8000`.
 npm test
 ```
 
-See `SUPABASE_SETUP_RU.md` for the concise owner setup checklist and `CHANGELOG_v4.6.3.md` for release notes.
+See `SUPABASE_SETUP_RU.md` for the concise owner setup checklist and `CHANGELOG_v4.6.4.md` for release notes.

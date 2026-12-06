@@ -2093,9 +2093,6 @@ html { zoom: var(--ui-scale, 1); }
 .location-scene-2d{min-height:calc(100dvh - 64px);padding-bottom:245px;background:#11170f}
 .location-scene-2d .scene-background{z-index:-2;background-size:cover;background-position:center center;filter:var(--scene-brightness,brightness(1));}
 .scene-actors-layer{position:absolute;z-index:1;left:clamp(12px,3vw,42px);right:clamp(205px,23vw,310px);top:clamp(190px,26vh,270px);bottom:245px;display:flex;align-items:flex-end;justify-content:flex-end;gap:clamp(5px,1.6vw,22px);pointer-events:none;overflow:hidden;}
-.scene-player-actor{position:absolute;left:0;bottom:0;height:min(42vh,390px);width:clamp(86px,13vw,176px);display:flex;align-items:flex-end;justify-content:center;pointer-events:none;opacity:.94;filter:drop-shadow(0 8px 12px #000b);}
-.scene-player-actor img{height:100%;max-width:100%;width:auto;object-fit:contain;object-position:center bottom;}
-.scene-player-actor span{position:absolute;bottom:4px;left:50%;transform:translateX(-50%);padding:3px 7px;background:#081008c9;border:1px solid #718250;color:#e5edcf;font:9px 'Share Tech Mono',monospace;white-space:nowrap;}
 .scene-actor{position:relative;display:flex;align-items:flex-end;justify-content:center;align-self:stretch;max-width:clamp(72px,12vw,154px);min-width:58px;min-height:0;padding:0;border:0;background:transparent;color:#eef1e1;pointer-events:auto;cursor:pointer;filter:drop-shadow(0 8px 10px #000b);transition:transform .16s,filter .16s;}
 .scene-actor:hover,.scene-actor:focus-visible{transform:translateY(-5px) scale(1.03);filter:drop-shadow(0 10px 13px #000);outline:0;}
 .scene-actor img{display:block;max-width:100%;width:auto;height:clamp(150px,33vh,330px);object-fit:contain;object-position:center bottom;}
@@ -2115,8 +2112,8 @@ html { zoom: var(--ui-scale, 1); }
 .scene-loadout-hotbar-2d .quick-hotbar-slot>span{width:18px;height:18px;}
 .combat-effect-note{position:relative;z-index:5;width:max-content;max-width:100%;margin:6px auto;padding:5px 9px;background:#111b13dd;border:1px solid #6c804d;color:#dfeabf;font:10px 'Share Tech Mono',monospace;}
 .location-scene-2d.in-combat .scene-actors-layer{opacity:.25;filter:blur(1px);}
-@media(max-width:760px){.location-scene-2d{min-height:calc(100dvh - 100px);padding-bottom:320px;}.scene-actors-layer{left:6px;right:6px;top:190px;bottom:320px;justify-content:center;gap:3px;}.scene-player-actor{height:min(28vh,210px);width:70px;left:0;}.scene-actor{min-width:50px;max-width:20vw;}.scene-actor img{height:clamp(120px,25vh,210px);}.scene-actor>span.scene-actor-label{bottom:2px;padding:3px 4px;}.scene-actor>span.scene-actor-label b{font-size:8px;}.scene-actor>span.scene-actor-label small{font-size:7px;}.scene-footer-2d{left:7px;right:7px;bottom:7px;display:flex;justify-content:flex-end;align-items:end;}.scene-right-rail{width:150px;max-width:42vw;flex-basis:150px;}.scene-loadout-hotbar-2d{display:none;}.scene-vitals{font-size:8px;}.enemy-stage{max-width:calc(100% - 16px);margin:8px auto;padding:6px;}.enemy-body-frame{width:90px;height:122px;flex-basis:90px;}.enemy-body-art{height:118px;}.combat-quickbar{width:100%;justify-content:center;}.combat-quickbar .button{font-size:8px;padding:5px 6px;}}
-@media(max-width:430px){.scene-footer-2d{gap:4px;}.scene-right-rail{width:118px;flex-basis:118px;}.weapon-hud.idle .weapon-idle-body{grid-template-columns:27px minmax(0,1fr);gap:4px;}.weapon-idle-body .weapon-hud-icon{width:27px;height:27px;}.weapon-idle-body>div b{font-size:7px;}.scene-actor img{height:clamp(100px,22vh,168px);}.scene-player-actor{height:22vh;width:58px;}}
+@media(max-width:760px){.location-scene-2d{min-height:calc(100dvh - 100px);padding-bottom:320px;}.scene-actors-layer{left:6px;right:6px;top:190px;bottom:320px;justify-content:center;gap:3px;}.scene-actor{min-width:50px;max-width:20vw;}.scene-actor img{height:clamp(120px,25vh,210px);}.scene-actor>span.scene-actor-label{bottom:2px;padding:3px 4px;}.scene-actor>span.scene-actor-label b{font-size:8px;}.scene-actor>span.scene-actor-label small{font-size:7px;}.scene-footer-2d{left:7px;right:7px;bottom:7px;display:flex;justify-content:flex-end;align-items:end;}.scene-right-rail{width:150px;max-width:42vw;flex-basis:150px;}.scene-loadout-hotbar-2d{display:none;}.scene-vitals{font-size:8px;}.enemy-stage{max-width:calc(100% - 16px);margin:8px auto;padding:6px;}.enemy-body-frame{width:90px;height:122px;flex-basis:90px;}.enemy-body-art{height:118px;}.combat-quickbar{width:100%;justify-content:center;}.combat-quickbar .button{font-size:8px;padding:5px 6px;}}
+@media(max-width:430px){.scene-footer-2d{gap:4px;}.scene-right-rail{width:118px;flex-basis:118px;}.weapon-hud.idle .weapon-idle-body{grid-template-columns:27px minmax(0,1fr);gap:4px;}.weapon-idle-body .weapon-hud-icon{width:27px;height:27px;}.weapon-idle-body>div b{font-size:7px;}.scene-actor img{height:clamp(100px,22vh,168px);}}
 
 /* v4.4.0 — persistent Game Master narration, sub-location NPCs and Supabase lobby */
 .scene-gm-persistent{max-height:min(35vh,250px);overflow:auto;border-color:rgba(209,220,139,.72);box-shadow:0 10px 30px #0008, inset 3px 0 0 rgba(199,211,120,.8)}
@@ -2160,18 +2157,6 @@ html { zoom: var(--ui-scale, 1); }
   .scene-gm-persistent p{max-height:115px}
 }
 
-/* v4.4.1 — functional 2D walking controls */
-.scene-player-actor{z-index:4;transition:left .08s linear,bottom .08s linear;will-change:left,bottom}
-.scene-player-actor .scene-player-fallback{display:grid;place-items:center;width:72px;height:170px;color:#e5e8d8;font-size:78px;text-shadow:0 5px 18px #000}
-.scene-walk-controls{position:absolute;z-index:12;left:14px;bottom:258px;display:grid;gap:5px;justify-items:center;padding:7px;background:rgba(6,12,7,.72);border:1px solid rgba(170,190,128,.45);border-radius:8px;backdrop-filter:blur(5px);touch-action:none;user-select:none}
-.scene-walk-controls>span{font:8px 'Share Tech Mono',monospace;letter-spacing:.08em;color:#d2df98;white-space:nowrap}
-.scene-walk-pad{display:grid;grid-template-columns:repeat(3,34px);grid-template-rows:repeat(2,32px);gap:3px}
-.scene-walk-pad button{display:grid;place-items:center;min-width:34px;min-height:32px;padding:0;border:1px solid #84945e;background:#253222;color:#edf2db;border-radius:4px;font-size:13px;touch-action:none;user-select:none}
-.scene-walk-pad button:nth-child(1){grid-column:2}.scene-walk-pad button:nth-child(2){grid-column:1;grid-row:2}.scene-walk-pad button:nth-child(3){grid-column:2;grid-row:2}.scene-walk-pad button:nth-child(4){grid-column:3;grid-row:2}
-.scene-walk-pad button:active{background:#56653b;transform:scale(.96)}
-@media(max-width:760px){.scene-walk-controls{left:8px;bottom:332px;transform:scale(.92);transform-origin:bottom left}.scene-walk-pad{grid-template-columns:repeat(3,37px);grid-template-rows:repeat(2,36px)}.scene-walk-pad button{min-width:37px;min-height:36px}}
-@media(max-width:430px){.scene-walk-controls{bottom:326px;transform:scale(.82)}}
-
 /* v4.4.1 — scoped radio and location chat */
 .scene-location-chat{position:absolute;z-index:11;left:14px;top:clamp(190px,26vh,270px);width:min(300px,28vw);max-height:220px;padding:8px;background:rgba(7,13,8,.86);border:1px solid rgba(148,174,104,.48);box-shadow:0 5px 18px #0008;backdrop-filter:blur(5px)}
 .scene-location-chat-head{display:flex;justify-content:space-between;gap:8px;color:#dbe8b1;font:9px 'Share Tech Mono',monospace}.scene-location-chat-head small{color:#9eaf8d}.scene-location-chat-feed{display:grid;gap:4px;max-height:100px;overflow:auto;margin:6px 0}.scene-location-chat-feed p{margin:0;color:#e5e8da;font-size:10px;line-height:1.35;overflow-wrap:anywhere}.scene-location-chat-feed p b{color:#c6d990}.scene-location-chat-feed>small{color:#aeb89d;font-size:10px}.scene-location-chat form{display:flex;gap:4px}.scene-location-chat input{min-width:0;flex:1;padding:7px;background:#101810;color:#edf1df;border:1px solid #556745;font-size:10px}.scene-location-chat form button{width:30px;border:1px solid #718b50;background:#33472a;color:#eaf0d5}
@@ -2195,3 +2180,4 @@ html { zoom: var(--ui-scale, 1); }
 .online-setup-locked{margin:12px 0;padding:14px 16px;border:1px solid rgba(190,151,91,.35);border-radius:10px;background:rgba(95,69,35,.16);color:var(--text,#e9e2d0)}
 .online-setup-locked p{margin:6px 0 0;color:var(--muted,#aaa18f);line-height:1.5}
 .online-setup-locked code{color:#e0c18c}
+

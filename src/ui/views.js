@@ -65,7 +65,7 @@ export function renderMenu(state) {
         ${btn('⚙ Настройки','settings','menu-button')}
         ${btn('Выход','exit','menu-button subtle')}
       </div>
-      <div class="menu-bottom"><span>ВЕРСИЯ 4.6.3</span><span>СОХРАНЕНИЯ ХРАНЯТСЯ НА ЭТОМ УСТРОЙСТВЕ</span></div>
+      <div class="menu-bottom"><span>ВЕРСИЯ 4.6.4</span><span>СОХРАНЕНИЯ ХРАНЯТСЯ НА ЭТОМ УСТРОЙСТВЕ</span></div>
     </div>
     <div class="menu-stamp">ZONE<br>WARNING</div>
   </section>`;
@@ -292,9 +292,7 @@ function renderLocation(game, character, state) {
   const quickCombat=enemy?`<div class="combat-quickbar"><b>БОЕВЫЕ ДЕЙСТВИЯ</b>${btn('Прицелиться','combat-aim','button small')}${btn('Уклониться','combat-dodge','button small')}${btn('Защищаться','combat-defend','button small')}${btn('Граната','combat-grenade','button small danger',`${countItem(game.inventory,'rgd5')?'':'disabled'}`)}${btn('Отступить','combat-flee','button small ghost')}</div>`:'';
   const nearbyNpcs=npcs.slice(0,8);
   const sceneActors=nearbyNpcs.map((npc,index)=>`<button class="scene-actor scene-actor-npc actor-position-${index%5}" data-action="talk" data-id="${esc(npc.id)}" title="Поговорить: ${esc(npc.name)}">${isImageSource(npc.appearance)?`<img src="${esc(npc.appearance)}" alt="${esc(npc.name)}" loading="lazy">`:`<span class="scene-actor-placeholder">☻</span>`}<span class="scene-actor-label"><b>${esc(npc.name)}</b><small>${esc(npc.role||'Сталкер')}</small></span></button>`).join('');
-  const playerAppearance=isImageSource(character?.appearance)?character.appearance:(ASSETS.npcBodies?.[game.player?.faction]?.[0]||'');
-  const playerPosition=game.player?.scenePosition||{x:12,y:0};
-  const playerActor=`<div class="scene-player-actor" style="left:${Math.max(2,Math.min(92,Number(playerPosition.x)||12))}%;bottom:${Math.max(0,Math.min(48,Number(playerPosition.y)||0))}%" aria-label="Персонаж игрока">${playerAppearance?`<img src="${esc(playerAppearance)}" alt="${esc(character?.name||'Сталкер')}" loading="lazy">`:'<span class="scene-player-fallback">♟</span>'}<span>${esc(character?.name||'Сталкер')}</span></div>`;
+  // The local player is intentionally not drawn in the scene; remote players remain visible below.
   const onlineActors=(state?.online?.currentServer?state.online.players||[]:[]).filter(player=>player.player_id!==state.online.playerId&&player.location_id===game.locationId&&(player.current_area_id??null)===(game.currentAreaId??null)).slice(0,8).map((player,index)=>{const x=Math.max(3,Math.min(94,Number(player.scene_x??(22+index*11))));const y=Math.max(0,Math.min(48,Number(player.scene_y??0)));return `<div class="scene-actor scene-actor-online" style="left:${x}%;bottom:${y}%;" title="Игрок онлайн: ${esc(player.player_name||'Сталкер')}"><span class="online-actor-mark">●</span><span class="scene-actor-label"><b>${esc(player.player_name||'Сталкер')}</b><small>Игрок онлайн</small></span></div>`;}).join('');
   const vignette=maskClass?`<div class="mask-vignette ${maskClass}"></div>`:'';
   const anomalyNames={trampoline:'Трамплин',carousel:'Карусель',vortex:'Воронка'};
@@ -305,8 +303,7 @@ function renderLocation(game, character, state) {
     <div class="scene-background" style="background-image:linear-gradient(90deg,rgba(7,11,7,.72),rgba(7,11,7,.04) 55%,rgba(7,11,7,.5)),url('${scene}');filter:${brightness}"></div>${vignette}${anomaly}
     <div class="scene-topline"><div class="scene-gm ${game.gmLastMessage?'scene-gm-persistent':''}"><small>${esc(gmHeading)}</small><p>${esc(gmText)}</p>${gmHistoryLink}${locationSceneActions?`<div class="scene-gm-actions">${locationSceneActions}</div>`:''}</div><div class="scene-clock"><b>${time.time}</b><span>${esc(time.date)}</span><small>${esc(game.weather||'Пасмурно')}</small></div></div>${sceneRoute}
     <div class="scene-vitals"><span>♥ ${game.player.hp}/${game.player.maxHp}</span><span>⚡ ${Math.round(game.player.stamina)}%</span><span class="${game.player.hunger>=75?'vital-warning':''}">🍞 Голод ${Math.round(game.player.hunger)}%</span><span class="${game.player.thirst>=75?'vital-warning':''}">💧 Жажда ${Math.round(game.player.thirst)}%</span><span>☢ ${Math.round(game.player.radiation)}%</span>${countItem(game.inventory,'medved')?`<span>📡 Медведь: ${location?.anomalies?.length?'есть отклик':'тихо'}</span>`:''}${emissionCountdown}</div>
-    <div class="scene-actors-layer" aria-label="Персонажи локации">${playerActor}${sceneActors}${onlineActors}</div>
-    <div class="scene-walk-controls" aria-label="Управление движением"><span>ХОДЬБА · WASD / СТРЕЛКИ</span><div class="scene-walk-pad"><button type="button" data-move-y="1" aria-label="Вверх">▲</button><button type="button" data-move-x="-1" aria-label="Влево">◀</button><button type="button" data-move-y="-1" aria-label="Вниз">▼</button><button type="button" data-move-x="1" aria-label="Вправо">▶</button></div></div>
+    <div class="scene-actors-layer" aria-label="Персонажи локации">${sceneActors}${onlineActors}</div>
     ${state.online?.currentServer?`<aside class="scene-location-chat"><div class="scene-location-chat-head"><b>РАЦИЯ · ${esc(location?.name||'ЛОКАЦИЯ')}</b><small>видят игроки здесь</small></div><div class="scene-location-chat-feed">${(state.online.chat||[]).filter(msg=>msg.scope==='location'&&msg.location_id===game.locationId).slice(-4).map(msg=>`<p><b>${esc(msg.player_name||'Сталкер')}</b> ${esc(msg.text||'')}</p>`).join('')||'<small>Пока тихо.</small>'}</div><form id="scene-chat-form"><input id="scene-chat-input" type="text" maxlength="240" placeholder="Сообщение рядом…" autocomplete="off"><button type="submit" aria-label="Отправить сообщение">➤</button></form></aside>`:''}
     ${emissionBanner}${hazards}${enemyStage}${combatEffect}${quickCombat}
     ${consuming?`<div class="consumption-action-overlay"><div class="consumption-item-art">${itemImage(consuming)}</div><b>${esc(consuming.name)}</b><small>${consuming.cat==='Еда'?'Ты ешь':'Ты используешь предмет'}</small></div>`:''}
