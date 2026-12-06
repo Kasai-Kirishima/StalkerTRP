@@ -1,12 +1,10 @@
-const CACHE_NAME = 'cordon-pda-v4230-local-dialogue-hands';
+const CACHE_NAME = 'cordon-pda-v4300-2d-restoration';
 const APP_SHELL = [
   "./",
   "./index.html",
   "./styles.css",
   "./manifest.webmanifest",
   "./assets/icons/radioactive.svg",
-  "./assets/textures/cordon-materials.png",
-  "./assets/textures/npc-appearance-atlas.png",
   "./assets/images/armor/berilicon.webp",
   "./assets/images/armor/debyticon.webp",
   "./assets/images/armor/kosyhaicon.webp",
@@ -153,8 +151,6 @@ const APP_SHELL = [
   "./src/core/storage.js",
   "./src/data/catalog.js",
   "./src/main.js",
-  "./src/3d/renderer.js",
-  "./3d-preview.html",
   "./src/systems/action-engine.js",
   "./src/systems/combat.js",
   "./src/systems/dialogue-engine.js",

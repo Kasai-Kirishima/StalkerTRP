@@ -1383,18 +1383,7 @@ html { zoom: var(--ui-scale, 1); }
   .dialogue-transcript .dialogue-line p{font-size:12px}
   .dialogue-simple-form .dialogue-send-row>small{display:none}
 }
-
-/* First-person weapon sprites: orient the muzzle toward screen centre. */
-.first-person-weapon{position:absolute;z-index:4;pointer-events:none;bottom:clamp(74px,13vh,142px);width:min(39vw,470px);height:clamp(118px,27vh,255px);display:flex;align-items:flex-end;filter:drop-shadow(0 10px 9px rgba(0,0,0,.55));opacity:.93}
-.first-person-weapon.right{right:-1.5%;justify-content:flex-end}
-.first-person-weapon.left{left:-1.5%;justify-content:flex-start}
-.first-person-weapon img{display:block;width:100%;height:100%;object-fit:contain;object-position:center bottom;transform-origin:90% 90%;}
-.first-person-weapon.right img{transform:rotate(-13deg)}
-.first-person-weapon.left img{transform:scaleX(-1) rotate(-13deg)}
-.location-scene.in-combat .first-person-weapon{bottom:clamp(96px,16vh,165px);opacity:1}
 @media(max-width:760px){
-  .first-person-weapon{width:min(53vw,285px);height:clamp(86px,19vh,155px);bottom:clamp(104px,18vh,162px);opacity:.9}
-  .first-person-weapon.right{right:-5%}.first-person-weapon.left{left:-5%}
 }
 
 /* v2.7.0: dialogue is a transcript over the game, not a stack of chat cards. */
@@ -1597,7 +1586,6 @@ html { zoom: var(--ui-scale, 1); }
   .weapon-idle-body{display:flex;align-items:center;gap:7px}
   .weapon-quick-actions,.hand-tools{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:5px}
   .weapon-quick-actions .button,.hand-tools .button{min-height:30px;padding:5px 7px;font-size:9px}
-  .first-person-weapon{display:none!important}
   .action-composer{position:fixed;left:0;right:0;bottom:calc(58px + env(safe-area-inset-bottom));z-index:32;display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:5px;padding:6px 8px;background:rgba(8,13,9,.98);border-top:1px solid #65734b}
   .action-composer input{min-width:0;width:100%;height:38px;min-height:38px;padding:8px;font-size:12px}
   .action-composer .send-action{min-width:40px;min-height:38px;padding:7px 9px;font-size:0}
@@ -1822,7 +1810,6 @@ html { zoom: var(--ui-scale, 1); }
  .scene-gm p{font-size:10px;line-height:1.28}
  .scene-gm-actions .button{font-size:8px;padding:4px 6px;min-height:24px}
  .player-appearance-stage{left:4px;bottom:calc(76px + env(safe-area-inset-bottom));height:39vh;max-height:290px;width:40vw}
- .first-person-weapon{display:none!important}
  .consumption-action-overlay{bottom:calc(94px + env(safe-area-inset-bottom))}
  .dialogue-body-layout{grid-template-columns:88px minmax(0,1fr);gap:7px}
  .dialogue-profile{padding:7px 5px;gap:5px}
@@ -1976,8 +1963,6 @@ html { zoom: var(--ui-scale, 1); }
 .scene-footer-minimal{right:12px!important;left:auto!important;bottom:calc(82px + env(safe-area-inset-bottom))!important;width:min(176px,27vw)!important;}
 .scene-footer-minimal .weapon-hud{padding:6px;gap:5px;}
 .scene-footer-minimal .weapon-hud-top button{display:none!important}
-.first-person-weapon.right{right:-1.5%!important;left:auto!important;}
-.first-person-weapon img{filter:drop-shadow(0 4px 5px rgba(0,0,0,.55));}
 .quest-card{animation:quest-card-enter .22s ease both;}
 .quest-symbol img{display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:cover;}
 .quest-card-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
@@ -1994,113 +1979,25 @@ html { zoom: var(--ui-scale, 1); }
   .scene-loadout-hotbar .quick-hotbar-slot{min-height:29px;}
   .scene-loadout-hotbar .quick-hotbar-slot>span{width:18px;height:18px;}
   .scene-footer-minimal{right:5px!important;bottom:calc(82px + env(safe-area-inset-bottom))!important;width:min(134px,32vw)!important;}
-  .first-person-weapon{display:flex!important;width:min(26vw,132px)!important;height:clamp(62px,12vh,108px)!important;bottom:calc(88px + env(safe-area-inset-bottom))!important;right:-4%!important;opacity:.82!important;}
-  .first-person-weapon img{transform:rotate(-14deg) scale(.92)!important;}
 }
 @media(max-width:430px){
   .scene-loadout-hotbar{width:45vw;left:4px;}
   .scene-footer-minimal{width:122px!important;right:4px!important;}
-  .first-person-weapon{width:24vw!important;height:70px!important;bottom:calc(90px + env(safe-area-inset-bottom))!important;}
   .scene-loadout-hotbar .equipment-hotbar-slot{min-height:28px;padding:2px;}
   .scene-loadout-hotbar .equipment-hotbar-slot>span{width:18px;height:18px;}
   .scene-loadout-hotbar .quick-hotbar-slot{min-height:26px;padding:2px;}
 }
 @media(prefers-reduced-motion:reduce){.quest-card,.npc-chip,.nearby-person,.contact-action-button{animation:none!important;transition:none!important}}
-
-/* STALKER 3D world layer — offline WebGL renderer */
-.location-scene.has-3d-world .scene-background{opacity:0;pointer-events:none}
-.stalker-3d-canvas{position:absolute;inset:0;z-index:0;display:block;width:100%;height:100%;min-height:100%;background:#20251d;touch-action:none;cursor:crosshair;outline:none}
-.location-scene.has-3d-world:after{z-index:1;background:linear-gradient(180deg,rgba(6,9,6,.42),rgba(5,8,5,.02) 27%,rgba(5,8,5,.08) 62%,rgba(5,8,5,.57))}
-.location-scene.has-3d-world>.scene-topline,
-.location-scene.has-3d-world>.scene-vitals,
-.location-scene.has-3d-world>.scene-hazards,
-.location-scene.has-3d-world>.emission-banner,
-.location-scene.has-3d-world>.enemy-stage,
-.location-scene.has-3d-world>.combat-quickbar,
-.location-scene.has-3d-world>.consumption-action-overlay,
-.location-scene.has-3d-world>.scene-loadout-hotbar,
-.location-scene.has-3d-world>.scene-footer,
-.location-scene.has-3d-world>.anomaly-scene,
-.location-scene.has-3d-world>.mask-vignette{position:relative;z-index:3}
-.location-scene.has-3d-world>.scene-footer{position:absolute}
-.location-scene.has-3d-world>.scene-loadout-hotbar{position:absolute}
-.three-touch-controls{position:absolute;inset:0;z-index:5;pointer-events:none;display:none;touch-action:none}.three-touch-controls.is-pc{display:block}.three-touch-controls.is-pc .three-joystick,.three-touch-controls.is-pc .three-action-buttons,.three-touch-controls.is-pc .three-mobile-help{display:none}.three-touch-controls.is-mobile{display:block}.three-touch-controls.is-mobile .three-help{display:none}
-.three-crosshair{position:absolute;left:50%;top:50%;z-index:2;width:22px;height:22px;transform:translate(-50%,-50%);display:none;place-items:center;opacity:.72;filter:drop-shadow(0 1px 2px #000);pointer-events:none}.location-scene.has-3d-world .three-crosshair{display:grid}.three-crosshair:before,.three-crosshair:after{content:"";position:absolute;background:#dce4c3a8}.three-crosshair:before{width:1px;height:20px}.three-crosshair:after{width:20px;height:1px}.three-crosshair i{width:4px;height:4px;border:1px solid #dce4c3;background:#192018;border-radius:50%}
-.three-joystick{position:absolute;left:max(16px,env(safe-area-inset-left));bottom:calc(124px + env(safe-area-inset-bottom));width:116px;height:116px;border-radius:50%;border:1px solid #b8c58a77;background:radial-gradient(circle,#1d2618a8,#11170e78 68%,#080b08aa);box-shadow:0 6px 24px #0008;pointer-events:auto;touch-action:none;display:grid;place-items:center}
-.three-joystick:before{content:"";position:absolute;width:72%;height:72%;border:1px dashed #cad59b55;border-radius:50%}
-.three-joystick i{position:relative;width:39px;height:39px;border-radius:50%;background:linear-gradient(145deg,#879564,#343e2b);border:1px solid #d1daa0;box-shadow:0 3px 12px #0009;pointer-events:none}
-.three-action-buttons{position:absolute;right:max(18px,env(safe-area-inset-right));bottom:calc(130px + env(safe-area-inset-bottom));display:grid;gap:12px;pointer-events:auto}
-.three-action-buttons button{width:58px;height:58px;border-radius:50%;border:1px solid #a6b97a;background:#182318df;color:#edf2d0;font:700 13px 'Share Tech Mono',monospace;box-shadow:0 5px 18px #0009;touch-action:manipulation}
-.three-action-buttons button[data-3d="fire"]{width:70px;height:70px;background:#4a2a20e8;border-color:#b87553;font-size:10px}.three-action-buttons button[data-3d="sprint"]{background:#283521e8;border-color:#8d9b63}
-.three-mobile-help{display:none;position:absolute;left:50%;bottom:18px;transform:translateX(-50%);padding:6px 10px;border:1px solid #75835388;background:#081008b8;color:#dfe7c4;font:9px 'Share Tech Mono',monospace;white-space:nowrap;pointer-events:none}.three-help{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);padding:5px 9px;border:1px solid #75835388;background:#081008b8;color:#dfe7c4;font:9px 'Share Tech Mono',monospace;white-space:nowrap;pointer-events:none}
 @media(max-width:760px),(hover:none) and (pointer:coarse){
- .stalker-3d-canvas{height:100%;min-height:100%}
- .location-scene.has-3d-world>.scene-topline{pointer-events:none}
- .location-scene.has-3d-world .scene-gm-actions{pointer-events:auto}
 }
-@media(prefers-reduced-motion:reduce){.three-action-buttons button{transition:none}}
-
-/* v3.5 first-person controls, HUD and optics */
-.location-scene.has-3d-world:after{pointer-events:none!important}
-.location-scene.has-3d-world .stalker-3d-canvas{z-index:2;pointer-events:auto;touch-action:none;cursor:crosshair}
-.location-scene.has-3d-world .three-crosshair{z-index:4}
-.three-touch-controls{z-index:6}
-.three-touch-controls.is-mobile .three-action-buttons{right:max(10px,env(safe-area-inset-right));bottom:calc(168px + env(safe-area-inset-bottom));grid-template-columns:repeat(3,48px);gap:6px;max-width:156px}
-.three-touch-controls.is-mobile .three-action-buttons button{width:48px;height:48px;border-radius:13px;font-size:9px;padding:2px;background:rgba(20,29,20,.92);border-color:#899966;box-shadow:0 3px 10px #0009}
-.three-touch-controls.is-mobile .three-action-buttons button[data-3d="fire"]{width:52px;height:52px;border-radius:15px;background:#542d22eF;border-color:#c27b59;font-size:9px}
-.three-touch-controls.is-mobile .three-action-buttons button[data-3d="sprint"]{background:#2d3a24eF}
-.three-touch-controls.is-mobile .three-action-buttons button[data-3d="aim"]{background:#34402aeF}
-.three-touch-controls.is-mobile .three-action-buttons button[data-3d="binoculars"]{font-size:7px}
-.three-touch-controls.is-mobile .three-joystick{bottom:calc(24px + env(safe-area-inset-bottom));width:112px;height:112px}
-.three-touch-controls.is-mobile .three-mobile-help{display:block;bottom:calc(8px + env(safe-area-inset-bottom));left:50%;max-width:calc(100% - 240px);overflow:hidden;text-overflow:ellipsis}
-.three-touch-controls.is-pc .three-help{z-index:6}
-.three-flee-button{position:absolute;z-index:12;left:50%;top:calc(50% + 74px);transform:translateX(-50%);min-width:132px;padding:11px 18px;border:1px solid #c7a16c;border-radius:4px;background:rgba(60,35,22,.94);color:#fff0d2;font:700 13px 'Share Tech Mono',monospace;letter-spacing:.08em;box-shadow:0 4px 16px #000b;cursor:pointer;pointer-events:auto}
-.three-flee-button[hidden]{display:none}
-.three-flee-button:hover,.three-flee-button:focus-visible{background:#765035;outline:2px solid #ead3a2;outline-offset:2px}
-.three-hud{position:absolute;right:max(12px,env(safe-area-inset-right));bottom:calc(12px + env(safe-area-inset-bottom));z-index:8;width:126px;display:grid;gap:7px;pointer-events:none;filter:drop-shadow(0 3px 8px #000b)}
-.three-hud-minimap{position:relative;width:122px;height:122px;border-radius:50%;overflow:hidden;border:2px solid rgba(205,218,167,.76);background:#101a12;box-shadow:0 0 0 4px rgba(7,10,7,.64),inset 0 0 15px #000}
-.three-hud-minimap canvas{display:block;width:100%;height:100%;opacity:.95}
-.three-hud-minimap>i{position:absolute;inset:0;border-radius:50%;border:1px solid rgba(245,245,218,.18);box-shadow:inset 0 0 13px #0008}
-.three-hud-health{display:flex;align-items:center;gap:7px;padding:4px 6px;background:rgba(7,12,8,.86);border:1px solid rgba(154,171,111,.66);border-radius:3px}
-.three-hud-health-track{height:8px;flex:1;overflow:hidden;background:#30352b;border:1px solid #11170f}
-.three-hud-health-track i{display:block;width:100%;height:100%;background:#9aa85e;transition:width .12s linear,background .12s}
-.three-hud-health span{min-width:23px;text-align:right;color:#e6ebce;font:11px 'Share Tech Mono',monospace}
-.three-binocular-overlay{display:none;position:absolute;inset:0;z-index:4;pointer-events:none;background:transparent;box-shadow:inset 0 0 42px #000}.three-binocular-overlay svg{display:block;width:100%;height:100%;filter:drop-shadow(0 0 3px #000)}
-.three-binocular-overlay.active{display:block}
-.three-binocular-overlay:after{content:"";position:absolute;left:50%;top:49%;width:2px;height:34%;background:#dfe8c5;opacity:.35;transform:translateX(-50%);box-shadow:0 0 0 1px #0008}
+@media(prefers-reduced-motion:reduce){}
 .map-frame-large .map-pin span{display:block;color:#edf2d0;font:700 11px/1 'Share Tech Mono',monospace;text-align:center;text-shadow:0 1px 3px #000;transform:translateY(-.5px);pointer-events:none}
 .map-frame-large .map-pin.current span{color:#11170d}
 .map-frame-large .map-pin.quest-target:not(.current) span{color:#17130a}
 @media(max-width:540px){
-  .three-hud{right:8px;bottom:calc(8px + env(safe-area-inset-bottom));width:104px;gap:5px}
-  .three-hud-minimap{width:100px;height:100px}
-  .three-hud-health{padding:3px 4px}
-  .three-hud-health-track{height:7px}
-  .three-hud-health span{font-size:10px}
-  .three-touch-controls.is-mobile .three-action-buttons{bottom:calc(126px + env(safe-area-inset-bottom));grid-template-columns:repeat(3,42px);gap:5px;max-width:136px}
-  .three-touch-controls.is-mobile .three-action-buttons button{width:42px;height:42px;font-size:8px}
-  .three-touch-controls.is-mobile .three-action-buttons button[data-3d="fire"]{width:46px;height:46px}
-  .three-touch-controls.is-mobile .three-joystick{width:98px;height:98px}
-  .three-touch-controls.is-mobile .three-mobile-help{display:none}
 }
-
-/* v3.5.0: deliberate first-person aim state, icon-only map pins, and clean input layer */
-.location-scene.has-3d-world>.scene-background{pointer-events:none!important}
-.location-scene.has-3d-world .three-crosshair.is-aimed{width:12px;height:12px;opacity:.92}
-.location-scene.has-3d-world .three-crosshair.is-aimed:before{height:11px}
-.location-scene.has-3d-world .three-crosshair.is-aimed:after{width:11px}
-.location-scene.has-3d-world .three-crosshair.is-aimed i{width:3px;height:3px}
-.location-scene.has-3d-world .three-crosshair.is-optic{display:none}
 .map-frame-large .map-pin[title]{text-decoration:none}
 .map-frame-large .map-pin span{font-size:12px;line-height:1}
-
-.three-action-buttons button.active{background:#53613a!important;border-color:#d0dc9b!important;box-shadow:0 0 0 2px #d0dc9b55,0 3px 12px #000b}
-
-/* v3.6 traversal, flashlight and reduced first-person camera motion */
-.three-hud-flashlight{padding:4px 6px;text-align:center;color:#a7ad8a;background:rgba(7,12,8,.78);border:1px solid rgba(154,171,111,.42);border-radius:3px;font:9px 'Share Tech Mono',monospace;letter-spacing:.06em}
-.three-hud-flashlight.active{color:#f0e3a7;border-color:#c3ad65;background:rgba(37,32,15,.88)}
-.three-touch-controls [data-3d='flashlight'].active,.three-touch-controls [data-3d='crouch'].active{background:#4a4b2a!important;border-color:#d3c47a!important}
-.three-touch-controls [data-3d='jump']{background:#33402c!important}
 
 /* v4.1.0 — diegetic PDA conversation panel with readable message bubbles. */
 .dialogue-shade{align-items:center;justify-content:center;overflow:hidden;padding:clamp(10px,2.4vw,30px);background:rgba(2,5,3,.78);backdrop-filter:blur(5px)}
@@ -2187,34 +2084,36 @@ html { zoom: var(--ui-scale, 1); }
  .dialogue-simple-form .dialogue-send-row .button{min-width:0;min-height:42px;padding:6px;font-size:9px}
  .dialogue-input-hint{display:none}
 }
-
-/* v4.2.3 — touch controls are compact by default; optional actions stay one tap away. */
-.three-touch-controls.is-mobile .three-action-buttons{
-  position:absolute;right:max(10px,env(safe-area-inset-right));bottom:calc(126px + env(safe-area-inset-bottom));
-  display:flex;flex-direction:column;align-items:flex-end;gap:6px;max-width:min(184px,48vw);pointer-events:none;
-}
-.three-touch-controls.is-mobile .three-action-primary,
-.three-touch-controls.is-mobile .three-action-extra{display:grid;grid-template-columns:repeat(3,minmax(42px,1fr));gap:5px;pointer-events:auto}
-.three-touch-controls.is-mobile .three-action-extra[hidden]{display:none}
-.three-touch-controls.is-mobile .three-action-buttons button{
-  width:44px;height:44px;min-width:44px;min-height:44px;border-radius:12px;padding:2px;
-  font-size:8px;line-height:1.05;touch-action:none;-webkit-tap-highlight-color:transparent;user-select:none;
-}
-.three-touch-controls.is-mobile .three-action-buttons button[data-3d="more"]{border-color:#c3c98c;background:#303a25;color:#f0f4d7}
-.three-touch-controls.is-mobile .three-action-buttons button[data-3d="more"].active{background:#59663b;color:#fff}
-.three-touch-controls.is-mobile .three-action-extra button[data-3d="fire"]{width:44px;height:44px;border-radius:12px}
-.three-touch-controls.is-mobile .three-joystick{touch-action:none;-webkit-tap-highlight-color:transparent;user-select:none}
-.three-touch-controls.is-mobile .three-action-primary button:active,
-.three-touch-controls.is-mobile .three-action-extra button:active{filter:brightness(1.24);transform:scale(.97)}
 @media(max-width:540px){
-  .three-touch-controls.is-mobile .three-action-buttons{right:max(8px,env(safe-area-inset-right));bottom:calc(126px + env(safe-area-inset-bottom));max-width:148px}
-  .three-touch-controls.is-mobile .three-action-primary,.three-touch-controls.is-mobile .three-action-extra{grid-template-columns:repeat(3,42px);gap:4px}
-  .three-touch-controls.is-mobile .three-action-buttons button{width:42px;height:42px;min-width:42px;min-height:42px;font-size:7px}
 }
 @media(max-width:760px) and (orientation:landscape){
-  .three-touch-controls.is-mobile .three-joystick{width:88px;height:88px;bottom:calc(16px + env(safe-area-inset-bottom));left:max(10px,env(safe-area-inset-left))}
-  .three-touch-controls.is-mobile .three-action-buttons{bottom:calc(76px + env(safe-area-inset-bottom))}
-  .three-hud{width:86px;right:max(8px,env(safe-area-inset-right));bottom:calc(6px + env(safe-area-inset-bottom))}
-  .three-hud-minimap{width:82px;height:82px}
-  .three-hud-health{padding:2px 3px}
 }
+
+/* v4.3.0 — restored 2D illustrated scene layout */
+.location-scene-2d{min-height:calc(100dvh - 64px);padding-bottom:245px;background:#11170f}
+.location-scene-2d .scene-background{z-index:-2;background-size:cover;background-position:center center;filter:var(--scene-brightness,brightness(1));}
+.scene-actors-layer{position:absolute;z-index:1;left:clamp(12px,3vw,42px);right:clamp(205px,23vw,310px);top:clamp(190px,26vh,270px);bottom:245px;display:flex;align-items:flex-end;justify-content:flex-end;gap:clamp(5px,1.6vw,22px);pointer-events:none;overflow:hidden;}
+.scene-player-actor{position:absolute;left:0;bottom:0;height:min(42vh,390px);width:clamp(86px,13vw,176px);display:flex;align-items:flex-end;justify-content:center;pointer-events:none;opacity:.94;filter:drop-shadow(0 8px 12px #000b);}
+.scene-player-actor img{height:100%;max-width:100%;width:auto;object-fit:contain;object-position:center bottom;}
+.scene-player-actor span{position:absolute;bottom:4px;left:50%;transform:translateX(-50%);padding:3px 7px;background:#081008c9;border:1px solid #718250;color:#e5edcf;font:9px 'Share Tech Mono',monospace;white-space:nowrap;}
+.scene-actor{position:relative;display:flex;align-items:flex-end;justify-content:center;align-self:stretch;max-width:clamp(72px,12vw,154px);min-width:58px;min-height:0;padding:0;border:0;background:transparent;color:#eef1e1;pointer-events:auto;cursor:pointer;filter:drop-shadow(0 8px 10px #000b);transition:transform .16s,filter .16s;}
+.scene-actor:hover,.scene-actor:focus-visible{transform:translateY(-5px) scale(1.03);filter:drop-shadow(0 10px 13px #000);outline:0;}
+.scene-actor img{display:block;max-width:100%;width:auto;height:clamp(150px,33vh,330px);object-fit:contain;object-position:center bottom;}
+.scene-actor>span.scene-actor-label{position:absolute;bottom:5px;left:50%;transform:translateX(-50%);display:grid;gap:1px;min-width:100%;padding:4px 6px;text-align:center;background:linear-gradient(90deg,#080d09d9,#111810e8,#080d09d9);border:1px solid #65764c;white-space:nowrap;}
+.scene-actor>span.scene-actor-label b{font-size:10px;overflow:hidden;text-overflow:ellipsis;}
+.scene-actor>span.scene-actor-label small{font-size:8px;color:#b7c59a;overflow:hidden;text-overflow:ellipsis;}
+.scene-actor-placeholder{display:grid;place-items:center;width:clamp(54px,7vw,90px);height:clamp(100px,22vh,220px);margin-bottom:20px;color:#d8e0c0;font-size:64px;text-shadow:0 4px 12px #000;}
+.actor-position-1{transform:translateY(-7px) scale(.93)}.actor-position-2{transform:translateY(-2px) scale(.88)}.actor-position-3{transform:translateY(-11px) scale(.9)}.actor-position-4{transform:translateY(-4px) scale(.84)}
+.scene-footer-2d{align-items:flex-end;justify-content:flex-end;gap:12px;z-index:8;pointer-events:none;}
+.scene-right-rail{pointer-events:auto;}
+.scene-right-rail{width:min(210px,25vw);flex:0 0 min(210px,25vw);display:grid;gap:6px;align-content:end;}
+.scene-loadout-hotbar-2d{position:static;width:100%;max-width:none;padding:5px;display:grid;gap:4px;background:#080e09d9;border:1px solid #768454;}
+.scene-loadout-hotbar-2d .equipment-hotbar{grid-template-columns:repeat(3,minmax(0,1fr));}
+.scene-loadout-hotbar-2d .quick-hotbar{grid-template-columns:repeat(4,minmax(0,1fr));}
+.scene-loadout-hotbar-2d .equipment-hotbar-slot,.scene-loadout-hotbar-2d .quick-hotbar-slot{min-height:34px;}
+.scene-loadout-hotbar-2d .equipment-hotbar-slot>span{width:22px;height:22px;}
+.scene-loadout-hotbar-2d .quick-hotbar-slot>span{width:18px;height:18px;}
+.combat-effect-note{position:relative;z-index:5;width:max-content;max-width:100%;margin:6px auto;padding:5px 9px;background:#111b13dd;border:1px solid #6c804d;color:#dfeabf;font:10px 'Share Tech Mono',monospace;}
+.location-scene-2d.in-combat .scene-actors-layer{opacity:.25;filter:blur(1px);}
+@media(max-width:760px){.location-scene-2d{min-height:calc(100dvh - 100px);padding-bottom:320px;}.scene-actors-layer{left:6px;right:6px;top:190px;bottom:320px;justify-content:center;gap:3px;}.scene-player-actor{height:min(28vh,210px);width:70px;left:0;}.scene-actor{min-width:50px;max-width:20vw;}.scene-actor img{height:clamp(120px,25vh,210px);}.scene-actor>span.scene-actor-label{bottom:2px;padding:3px 4px;}.scene-actor>span.scene-actor-label b{font-size:8px;}.scene-actor>span.scene-actor-label small{font-size:7px;}.scene-footer-2d{left:7px;right:7px;bottom:7px;display:flex;justify-content:flex-end;align-items:end;}.scene-right-rail{width:150px;max-width:42vw;flex-basis:150px;}.scene-loadout-hotbar-2d{display:none;}.scene-vitals{font-size:8px;}.enemy-stage{max-width:calc(100% - 16px);margin:8px auto;padding:6px;}.enemy-body-frame{width:90px;height:122px;flex-basis:90px;}.enemy-body-art{height:118px;}.combat-quickbar{width:100%;justify-content:center;}.combat-quickbar .button{font-size:8px;padding:5px 6px;}}
+@media(max-width:430px){.scene-footer-2d{gap:4px;}.scene-right-rail{width:118px;flex-basis:118px;}.weapon-hud.idle .weapon-idle-body{grid-template-columns:27px minmax(0,1fr);gap:4px;}.weapon-idle-body .weapon-hud-icon{width:27px;height:27px;}.weapon-idle-body>div b{font-size:7px;}.scene-actor img{height:clamp(100px,22vh,168px);}.scene-player-actor{height:22vh;width:58px;}}

@@ -313,14 +313,11 @@ for (const faction of FACTIONS) {
 
 // Starter economy supports a practical multi-item kit and distinct leather jacket/cosukha art.
 assert.equal(START_BUDGET,5000,'starting budget should allow one practical faction kit without funding an advanced loadout');
-assert.ok(fs.readFileSync(new URL('../src/main.js',import.meta.url),'utf8').includes("sw.js?v=4230"),'service worker registration URL should refresh with the release');
+assert.ok(fs.readFileSync(new URL('../src/main.js',import.meta.url),'utf8').includes("sw.js?v=4300"),'service worker registration URL should refresh with the release');
 const mainModuleSource=fs.readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
-assert.ok(mainModuleSource.includes("import { mountStalker3D, disposeStalker3D } from './3d/renderer.js';"),'main module must import the 3D renderer functions it calls during the first render');
 const serviceWorkerSource=fs.readFileSync(new URL('../sw.js',import.meta.url),'utf8');
-assert.ok(serviceWorkerSource.includes('./assets/textures/cordon-materials.png'),'offline shell should cache the procedural material atlas');
-assert.ok(serviceWorkerSource.includes('./assets/textures/npc-appearance-atlas.png'),'offline shell should cache the full-body NPC appearance atlas');
 assert.ok(!serviceWorkerSource.includes('bundled-music')&&!serviceWorkerSource.includes('radio-stations')&&!serviceWorkerSource.includes('music-archive'),'music and radio modules must be completely removed from the offline shell');
-assert.ok(serviceWorkerSource.includes('cordon-pda-v4230-local-dialogue-hands'),'service worker cache name should identify the first-person no-music release');
+assert.ok(serviceWorkerSource.includes('cordon-pda-v4300-2d-restoration'),'service worker cache name should identify the restored 2D release');
 const swUrl=new URL('../sw.js',import.meta.url);
 const precachePaths=[...serviceWorkerSource.matchAll(/\"(\.\/[^\"]+)\"/g)].map(match=>match[1]);
 assert.ok(precachePaths.length>=150,'the offline shell should include the expanded artwork bundle');
@@ -732,10 +729,10 @@ addItem(combatVisualGame.inventory,'ammo9x18',1);
 combatVisualGame.equippedWeaponId='pm';
 beginEncounter(combatVisualGame,'bandit');
 const combatHtml=renderGame({screen:'game',characters:[character],activeCharacterId:'smoke',settings:{},ui:{tab:'location',pdaOpen:false,modal:null},game:combatVisualGame});
-assert.ok(!combatHtml.includes('enemy-stage')&&!combatHtml.includes('combat-quickbar'),'legacy turn-based encounter panels should be absent from the first-person scene');
-assert.ok(!combatHtml.includes('data-action="combat-attack"')&&!combatHtml.includes('data-action="combat-reload"'),'legacy turn-based combat buttons should be absent from the first-person scene');
-assert.ok(fs.readFileSync(new URL('../src/3d/renderer.js',import.meta.url),'utf8').includes("buildFirstPersonView(playerFaction,equippedId||'empty',playerArmorId)"),'equipped weapons should use dedicated 3D first-person hand and weapon meshes');
-assert.ok(!combatHtml.includes('first-person-weapon right'),'the scene must not overlay PNG weapon cutouts on top of 3D weapon models');
+assert.ok(combatHtml.includes('enemy-stage')&&combatHtml.includes('combat-quickbar'),'active encounters should use the restored 2D enemy panel and turn-based actions');
+assert.ok(combatHtml.includes('data-action="combat-attack"')&&combatHtml.includes('data-action="combat-reload"'),'2D combat panel should expose its normal game actions');
+assert.ok(combatHtml.includes('location-scene-2d'),'the location view should use the illustrated 2D scene');
+assert.ok(combatHtml.includes('scene-actors-layer'),'nearby NPCs should appear as clickable 2D character cut-outs');
 const unarmedVisualGame=createGame(character,[],START_BUDGET);
 addItem(unarmedVisualGame.inventory,'aksu',1);
 unarmedVisualGame.equipmentSlots={primary1:'aksu',primary2:null,pistol:null,knife:null,binoculars:null,bolt:null,armor:null,mask:null,quick:[null,null,null,null]};
@@ -792,8 +789,6 @@ assert.ok(costumeFitCss.includes('object-fit:contain'),'armor artwork should pre
 assert.match(costumeFitCss,/\.loadout-screen \.shop-grid\{[^}]*overflow-y:auto/s,'starter shop item list should scroll independently from its sticky footer');
 assert.match(costumeFitCss,/\.dialogue-transcript \.dialogue-line p\{[^}]*white-space:pre-wrap/s,'dialogue transcript should render plain text lines');
 assert.match(costumeFitCss,/\.dialogue-simple\{[^}]*background:transparent;border:0;box-shadow:none/s,'dialogue should not wrap each exchange in a large chat window');
-assert.match(costumeFitCss,/\.first-person-weapon\.right img\{transform:rotate\(-13deg\)\}/,'weapon artwork on the right should point inward toward screen centre');
-assert.match(costumeFitCss,/\.first-person-weapon\.left img\{transform:scaleX\(-1\) rotate\(-13deg\)\}/,'weapon artwork moved to the left should be mirrored toward screen centre');
 assert.match(costumeFitCss,/\.scene-interactions\s*\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/s,'desktop NPC list should use a compact two-column layout');
 assert.match(costumeFitCss,/\.pda-screen-wrap\{[^}]*aspect-ratio:4\/3/s,'character creation should preserve the PDA frame proportions');
 assert.match(costumeFitCss,/\.pda-screen-wrap\{[^}]*padding:13\.7% 11\.7% 12\.2%/s,'character creation content should align with the PDA glass without hiding the device frame');
@@ -1259,9 +1254,10 @@ assert.ok(!bunkerExitHtml.includes('Выйти в деревню'),'the bunker m
 
 // v4.2.3: external AI proxy and all API-key configuration have been removed.
 const storageSource=fs.readFileSync(new URL('../src/core/storage.js',import.meta.url),'utf8');
-const settingsHtml=renderGameSettings({settings:{controlScheme:'auto',soundEnabled:true,soundVolume:.35,uiScale:1,reducedMotion:false}});
+const settingsHtml=renderGameSettings({settings:{soundEnabled:true,soundVolume:.35,uiScale:1,reducedMotion:false}});
 assert.ok(!storageSource.includes('npcAiEndpoint:')&&storageSource.includes('delete settings.npcAiEndpoint'),'default settings must omit the endpoint and migrate it out of legacy saves');
 assert.ok(!settingsHtml.includes('AI-прокси')&&!settingsHtml.includes('LLM_API_KEY'),'settings must not expose an external AI/API-key field');
+assert.ok(!settingsHtml.includes('controlScheme')&&!settingsHtml.includes('джойстик'),'settings must not expose the former scene-control selector');
 assert.ok(!fs.existsSync(new URL('../src/systems/npc-ai.js',import.meta.url)),'external generative AI adapter must be deleted');
 assert.ok(!fs.existsSync(new URL('../server/npc-ai-proxy.mjs',import.meta.url)),'server-side API-key proxy must be deleted');
 assert.ok(!fs.existsSync(new URL('../.env.example',import.meta.url)),'.env template with API-key fields must be deleted');
@@ -1285,12 +1281,11 @@ const mobileGame=createGame({name:'Телефон',faction:'loner'},[],START_BUD
 const mobileHtml=renderGame({screen:'game',characters:[{id:'mobile',name:'Телефон',faction:'loner'}],activeCharacterId:'mobile',settings:{},ui:{tab:'location',pdaOpen:false,modal:null},game:mobileGame});
 assert.ok(mobileHtml.includes('mobile-game-nav'),'mobile game view must include quick navigation');
 assert.ok(mobileHtml.includes('action-composer'),'mobile game view must retain the action input');
-const mobileRendererSource=fs.readFileSync(new URL('../src/3d/renderer.js',import.meta.url),'utf8');
-assert.match(mobileRendererSource,/three-joystick[\s\S]*?three-action-primary/,'mobile 3D view must include a visible touch joystick and a primary action cluster');
-assert.match(mobileRendererSource,/three-action-extra[\s\S]*?data-3d=\"fire\"/,'secondary touch actions must remain accessible from the expandable control tray');
-const mobileTouchCss=mobileCss.slice(mobileCss.lastIndexOf('v4.2.3'));
-assert.match(mobileTouchCss,/min-width:\s*44px/,'mobile action targets must meet a 44px touch target');
-assert.match(mobileTouchCss,/three-action-extra\[hidden\]\s*\{\s*display:\s*none/,'collapsed mobile secondary actions must not cover the game view');
+assert.ok(mobileHtml.includes('scene-actors-layer')&&mobileHtml.includes('scene-footer-2d'),'mobile game should use the same 2D illustrated scene and 2D interaction rail');
+assert.ok(!mobileHtml.includes('<canvas'),'mobile location scenes should be rendered from the 2D artwork and character sprites');
+assert.ok(mobileHtml.includes('data-action=\"talk\"')||mobileHtml.includes('scene-no-npcs'),'mobile scene should expose working NPC interaction cards when NPCs are present');
+const mobileTouchCss=mobileCss.slice(mobileCss.lastIndexOf('v4.3.0'));
+assert.match(mobileTouchCss,/display:flex;justify-content:flex-end/,'mobile 2D scene should keep only the compact right-side HUD rail');
 
 // Registration form stays continuous and compact: no isolated expandable block or large empty side column.
 const registrationHtml=renderCreate({draft:{name:'',birthDate:'',height:'',weight:'',personality:'',biography:'',notes:'',faction:'loner',avatar:'',appearance:''}});

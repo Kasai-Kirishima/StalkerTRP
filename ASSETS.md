@@ -1,30 +1,5 @@
-# Локальные ресурсы STALKER — Путь по Кордону
+# Assets
 
-Все игровые изображения из предоставленного архива `zipka.zip` встроены в проект и загружаются относительно папки сайта. Внешние источники изображений для NPC, фракций и заданий не используются.
+The game uses illustrated location backgrounds, transparent full-body NPC and mutant cut-outs, faction insignia, item illustrations, armor artwork and PDA textures.
 
-## NPC и внешности
-
-- `assets/npc/Vneska/` — 38 файлов: портреты и полнофигурные изображения персонажей.
-- `src/data/catalog.js` — соответствия «портрет + внешность» для одиночек, бандитов и военных.
-- Для двух бандитских внешностей 4 и 5 намеренно используется общий портрет `banditicon4i5.webp`, как в исходном наборе.
-- `Sidorovicicon.webp`, `volkicon.webp` и `dxejiskiicon.webp` используются для ключевых NPC.
-
-## Знаки
-
-- `assets/insignia/` — знаки фракций и рангов.
-- Таблицы `ASSETS.factionInsignias` и `ASSETS.rankInsignias` в каталоге данных связывают изображения с фракциями и званиями.
-
-## Задания
-
-- `assets/quests/` — 17 иконок.
-- `ASSETS.questIcons` связывает иконки с конкретными заданиями и категориями. Значки показываются рядом с карточками журнала заданий.
-
-## PDA и карта
-
-- `assets/images/location-backgrounds/kpkfon.webp` — фоновая текстура КПК.
-- `assets/images/cordon-clean.webp` — карта Кордона.
-- Другие локальные фоны подлокаций находятся в `assets/images/location-backgrounds/`.
-
-## Главное меню
-
-Фон главного меню, фон КПК, карта и все игровые изображения хранятся в `assets/` и загружаются локально. Внешние URL для изображений и шрифтов не требуются.
+The runtime asset bundle contains only files used by the game and its offline cache.

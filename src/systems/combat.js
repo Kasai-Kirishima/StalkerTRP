@@ -346,7 +346,6 @@ export function flee(game) {
   game.player.isAiming = false;
   game.player.aimed = false;
   game.player.aimedUntil = 0;
-  game.player.last3dShotTargetId = null;
   const message = 'Ты прервал столкновение и отошёл от угрозы. Положение на карте не изменилось.';
   addLog(game, message, 'player');
   return { ok:true, message };

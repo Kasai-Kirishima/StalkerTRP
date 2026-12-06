@@ -4,8 +4,7 @@ export const DEFAULT_SETTINGS = {
   reducedMotion: false,
   uiScale: 1,
   soundEnabled: true,
-  soundVolume: 0.35,
-  controlScheme: 'auto'
+  soundVolume: 0.35
 };
 
 export function createInitialState() {

@@ -2,21 +2,20 @@ import { loadState, saveState, createInitialState, exportSave, importSave } from
 import { ASSETS, FACTIONS, START_BUDGET, MAX_CARRY_KG, NPCS, ITEMS, LOCATIONS, AVATAR_OPTIONS, STARTER_LOADOUT_BY_FACTION } from './data/catalog.js';
 import { renderMenu, renderAccount, renderCharacters, renderCreate, renderLoadout, renderGame, renderGameSettings, renderModal, esc } from './ui/views.js';
 import { canFitLoadout, getInventoryCost, getLoadoutWeight, addItem, getItem, getWeight, countItem, removeItem, useItem, transferItem, dropItemToWorld, pickupDroppedItem } from './systems/inventory.js';
-import { createGame, addLog, describeLocation, searchLocation, talkToNpc, replyNpc, sleep, deactivateAnomaly, startArtifactHunt, chooseArtifactSector, progressQuest, updateWeather, advanceGame, getLocation, scoutLocation, acceptSidorovichJob, turnInSidorovichJob, acceptWolfDogQuest, turnInWolfDogQuest, acceptWorldQuest, startAreaSearch, claimAreaFind, breakContainer, replyNpcFreeText, takeShelter, leaveShelter, sitAtCampfire, getExploreSpots, getActiveLootItems, openStorage, turnInPudelQuest, turnInSecretAnomalyQuest, claimAtpRescueReward, beginAtpRescue, generateStalkerName, acceptPersonalQuest, turnInPersonalQuest, getAvailableStalkers } from './systems/world.js';
-import { playerAttack, playerPunch, defend, flee, beginEncounter, beginWolfDogPack, reloadWeapon, aimWeapon, dodge, throwGrenade, throwBoltInCombat, useItemInCombat, selectWeapon } from './systems/combat.js';
+import { createGame, addLog, describeLocation, searchLocation, talkToNpc, replyNpc, sleep, deactivateAnomaly, startArtifactHunt, chooseArtifactSector, progressQuest, updateWeather, advanceGame, getLocation, scoutLocation, acceptSidorovichJob, turnInSidorovichJob, acceptWolfDogQuest, turnInWolfDogQuest, acceptWorldQuest, startAreaSearch, claimAreaFind, breakContainer, replyNpcFreeText, takeShelter, leaveShelter, sitAtCampfire, getExploreSpots, getActiveLootItems, openStorage, turnInPudelQuest, turnInSecretAnomalyQuest, claimAtpRescueReward, beginAtpRescue, generateStalkerName, acceptPersonalQuest, turnInPersonalQuest } from './systems/world.js';
+import { playerAttack, defend, flee, beginWolfDogPack, reloadWeapon, aimWeapon, dodge, throwGrenade, throwBoltInCombat, useItemInCombat, selectWeapon } from './systems/combat.js';
 import { buyFromTrader, sellToTrader } from './systems/world.js';
 import { processPlayerAction } from './systems/action-engine.js';
 import { getGameDateTime } from './systems/game-clock.js';
 import { createSoundEngine } from './systems/sound.js';
 import { mainStoryAction } from './systems/main-story.js';
 import { toggleArtifactBelt, removeArtifactFromBelt, repairItemCondition, ensureConditionState } from './systems/equipment-condition.js';
-import { mountStalker3D, disposeStalker3D } from './3d/renderer.js';
 
 const root = document.getElementById('app');
 let state = loadState();
 state.screen = 'menu';
 state.settings.weaponHudSide ||= 'right';
-state.settings.controlScheme ||= 'auto';
+delete state.settings.controlScheme;
 delete state.settings.npcAiEndpoint;
 state.ui = { ...(state.ui||{}), tab:'location', pdaOpen:false, modal:null, notification:'', tradeNpcId:null, mapLocationId:null, encyclopediaCategory:state.ui?.encyclopediaCategory||'locations', helpTopic:state.ui?.helpTopic||'basics' };
 let previousScreen = 'menu';
@@ -99,8 +98,6 @@ function setScreen(screen) {
 }
 
 function render() {
-  const restorePointerLock = document.pointerLockElement?.id === 'stalker-3d-world';
-  disposeStalker3D();
   document.documentElement.style.setProperty('--ui-scale', state.settings.uiScale || 1);
   document.body.classList.toggle('reduced-motion', !!state.settings.reducedMotion);
   let html = '';
@@ -115,82 +112,6 @@ function render() {
     default: html = renderMenu(state);
   }
   root.innerHTML = html + renderModal(state);
-  if (state.screen==='game' && !state.ui.pdaOpen) {
-    const canvas=root.querySelector('#stalker-3d-world');
-    if (canvas && state.game) {
-      const nearby=getAvailableStalkers(state.game,null);
-      mountStalker3D(canvas,{
-        game:state.game,
-        npcs:nearby,
-        reducedMotion:!!state.settings.reducedMotion,
-        controlsMode:state.settings.controlScheme||'auto',
-        restorePointerLock,
-        onInteract:(npcId)=>{
-          const result=talkToNpc(state.game,npcId);
-          if(result.ok){state.ui.modal=null;persist();render();}
-          else toast(result.message,'warning');
-        },
-        onLocationChange:(locationId)=>{
-          const previousId=state.game.locationId;
-          if(previousId===locationId)return;
-          state.game.locationId=locationId;
-          state.game.currentAreaId=null;
-          state.game.player.locationsVisited ||= [];
-          if(!state.game.player.locationsVisited.includes(locationId))state.game.player.locationsVisited.push(locationId);
-          state.game.locationVisitTimes ||= {};
-          state.game.locationVisitTimes[locationId]=state.game.clock?.worldMinutes||0;
-          describeLocation(state.game,locationId);
-          progressQuest(state.game,`visit:${locationId}`);
-          persist();
-        },
-        onFire:(targetNpc,actionInfo={})=>{
-          if(state.game.activeEncounter){const result=playerAttack(state.game,{weaponId:actionInfo.weaponId,distance:actionInfo.distance});persist();render();toast(result.message,result.ok?'success':'warning');return;}
-          if(!targetNpc){toast(actionInfo.mode==='knife'?'Подойди вплотную, чтобы достать противника ножом.':'Пока нет противника в секторе прицела.','info');return;}
-          const faction=targetNpc.faction||'loner';
-          if(faction===state.game.player.faction || (state.game.player.faction==='loner' && faction==='loner')){toast(`${targetNpc.name} не противник. Не стоит начинать перестрелку без причины.`,'warning');return;}
-          const type=faction==='military'?'military':faction==='bandit'?'bandit':'stalker';
-          if(beginEncounter(state.game,type)){
-            Object.assign(state.game.activeEncounter,{name:targetNpc.name,icon:targetNpc.icon||state.game.activeEncounter.icon,appearance:targetNpc.appearance||state.game.activeEncounter.appearance,faction,weaponId:targetNpc.weaponId||state.game.activeEncounter.weaponId,npcId:targetNpc.id,worldPos:actionInfo.targetPosition?{x:actionInfo.targetPosition.x,z:actionInfo.targetPosition.z}:targetNpc?{x:actionInfo.position?.x??0,z:actionInfo.position?.z??0}:{x:actionInfo.position?.x??0,z:actionInfo.position?.z??0}});
-            state.game.combatTargetNpcId=targetNpc.id;
-            if(actionInfo.mode==='knife'&&Number.isFinite(actionInfo.distance)&&actionInfo.distance<=2.15){const result=playerAttack(state.game,{weaponId:'knife',distance:actionInfo.distance});persist();render();toast(result.message,result.ok?'success':'warning');return;}
-            persist();render();toast(`${targetNpc.name} замечает тебя. Началась стычка.`,'danger');
-          }
-        },
-        onReload:(weaponId)=>{const result=reloadWeapon(state.game,weaponId);if(result.ok)persist();return result;},
-        onPunch:(targetNpc,distance,actionInfo={})=>{
-          if(state.game.activeEncounter){const result=playerPunch(state.game,{distance});persist();render();toast(result.message,result.ok?'success':'warning');return result;}
-          if(!targetNpc){toast('Для удара нужно подойти вплотную к противнику.','info');return {ok:false};}
-          const faction=targetNpc.faction||'loner';
-          if(faction===state.game.player.faction){toast(`${targetNpc.name} не противник.`,'warning');return {ok:false};}
-          const type=faction==='military'?'military':faction==='bandit'?'bandit':'stalker';
-          if(beginEncounter(state.game,type)){
-            Object.assign(state.game.activeEncounter,{name:targetNpc.name,icon:targetNpc.icon||state.game.activeEncounter.icon,appearance:targetNpc.appearance||state.game.activeEncounter.appearance,faction,weaponId:targetNpc.weaponId||state.game.activeEncounter.weaponId,npcId:targetNpc.id,worldPos:actionInfo.targetPosition?{x:actionInfo.targetPosition.x,z:actionInfo.targetPosition.z}:targetNpc?{x:actionInfo.position?.x??0,z:actionInfo.position?.z??0}:{x:actionInfo.position?.x??0,z:actionInfo.position?.z??0}});
-            state.game.combatTargetNpcId=targetNpc.id;
-            const result=playerPunch(state.game,{distance});persist();render();toast(result.message,result.ok?'success':'warning');return result;
-          }
-          return {ok:false};
-        },
-        onBinoculars:(active)=>{
-          const hasBinoculars=countItem(state.game.inventory,'binoculars')>0||state.game.equipmentSlots?.binoculars==='binoculars';
-          if(active&&!hasBinoculars){toast('Нужен бинокль в инвентаре или слоте экипировки.','warning');return false;}
-          state.game.player.binocularsActive=active;persist();return true;
-        },
-        onAimChange:(active)=>{state.game.player.isAiming=active;},
-        onFlashlightToggle:(active)=>{state.game.player.flashlightActive=active;state.ui.flashlight=active;persist();},
-        onSleep:()=>{if(state.game.activeEncounter){toast('Во время опасности отдыхать нельзя.','warning');return;}state.ui.modal='sleep';render();},
-        onFlee:()=>{const result=flee(state.game);persist();render();toast(result.message,result.ok?'success':'warning');return result;},
-        onPickup:(itemId,qty=1,droppedUid=null)=>{
-          if(droppedUid){const result=pickupDroppedItem(state.game,droppedUid);if(!result.ok){toast(result.reason||'Не удалось подобрать предмет.','warning');return false;}persist();toast(`Подобрано: ${result.item?.name||itemId}.`,'success');return true;}
-          const item=getItem(itemId);
-          const result=addItem(state.game.inventory,itemId,qty);
-          if(!result.ok){toast(result.reason||'Не удалось подобрать предмет.','warning');return false;}
-          persist();toast(`Подобрано: ${item?.name||itemId}.`,'success');return true;
-        },
-        onNotify:(message)=>toast(message,'info'),
-        onCheckpoint:()=>persist()
-      });
-    }
-  }
   updateOrientationHint();
   updateClockDisplays();
 }
@@ -752,7 +673,6 @@ root.addEventListener('change', async (event) => {
   }
   if (setting==='soundEnabled') { state.settings.soundEnabled=event.target.checked; persist(); if(event.target.checked)soundEngine.play('success'); }
   if (setting==='soundVolume') { state.settings.soundVolume=Math.max(0,Math.min(1,Number(event.target.value)||0)); persist(); }
-  if (setting==='controlScheme') { state.settings.controlScheme=['auto','pc','mobile'].includes(event.target.value)?event.target.value:'auto'; persist(); render(); toast('Схема управления обновлена.'); return; }
   if (event.target.id==='avatar-upload' && event.target.files?.[0]) {
     try {
       const dataUrl=await resizeImage(event.target.files[0]);
@@ -902,6 +822,6 @@ setInterval(()=>{
   updateClockDisplays();
 },15000);
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=4230').catch(()=>{}));
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=4300').catch(()=>{}));
 }
 render();

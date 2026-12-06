@@ -63,7 +63,7 @@ export function renderMenu(state) {
         ${btn('⚙ Настройки','settings','menu-button')}
         ${btn('Выход','exit','menu-button subtle')}
       </div>
-      <div class="menu-bottom"><span>ВЕРСИЯ 4.2.3</span><span>СОХРАНЕНИЯ ХРАНЯТСЯ НА ЭТОМ УСТРОЙСТВЕ</span></div>
+      <div class="menu-bottom"><span>ВЕРСИЯ 4.3.0</span><span>СОХРАНЕНИЯ ХРАНЯТСЯ НА ЭТОМ УСТРОЙСТВЕ</span></div>
     </div>
     <div class="menu-stamp">ZONE<br>WARNING</div>
   </section>`;
@@ -216,7 +216,8 @@ function renderLocation(game, character, state) {
   const hiddenLocationAction='';
   const selectedSpot=spots.find(spot=>spot.id===game.player?.shelterSpotId);
   const currentArea=spots.find(spot=>spot.id===game.currentAreaId) || selectedSpot || null;
-  const locationSceneActions=`${btn('Осмотреться','explore-open','button tiny ghost')}`;
+  const rescueButton=game.locationId==='atp'&&!game.atpRescue?.cleared?btn('Освободить пленников','atp-rescue-start','button tiny danger'):'';
+  const locationSceneActions=`${btn('Осмотреться','explore-open','button tiny ghost')}${rescueButton}`;
   const scene=ASSETS.areaBackgrounds?.[currentArea?.id] || ASSETS.locationBackgrounds?.[game.locationId] || '';
   const emission=game.emission||{};
   const nextEmission=Number(emission.nextAt||0);
@@ -239,23 +240,22 @@ function renderLocation(game, character, state) {
   const brightnessValue=Math.max(.42,daylight*weatherDim*interiorDim*roomLight*(state?.ui?.flashlight?1.25:1));
   const brightness=`brightness(${brightnessValue.toFixed(2)})`;
   const gmText=currentArea?.description || game.currentDescription||location?.desc||'Оглядись. Кордон редко бывает по-настоящему тихим.';
-  // Legacy turn-based encounter panels are no longer part of the first-person scene.
-  const enemy=null;
+  // Classic 2D encounter presentation: location art, character cut-outs and turn-based encounter panel.
+  const enemy=game.activeEncounter||null;
   const enemyEmoji=enemy?.type==='blind-dog'?'🐕':enemy?.type==='flesh'?'🐖':enemy?.type==='military'||enemy?.type==='bandit'||enemy?.type==='stalker'?'🕴️':'☢';
   const enemyPortrait=enemy?.icon && ['military','bandit','stalker'].includes(enemy.type)?`<div class="enemy-portrait-frame"><small>ПОРТРЕТ</small><img class="enemy-portrait-art" src="${esc(enemy.icon)}" alt="Портрет: ${esc(enemy.name)}" loading="lazy"></div>`:'';
   const enemyWeapon=enemy?.weaponId?getItem(enemy.weaponId):null;
   const enemyWeaponArt=enemyWeapon?`<span class="enemy-held-weapon-name">${esc(enemyWeapon.name)}</span>`:'';
-  const enemyBody=enemy?.appearance?`<div class="enemy-body-frame"><img class="enemy-body-art" src="${esc(enemy.appearance)}" alt="Полная внешность: ${esc(enemy.name)}" loading="lazy">${enemyWeaponArt}</div>`:`<div class="enemy-body-frame enemy-fallback">${enemyEmoji}${enemyWeaponArt}</div>`;
+  const enemyAppearance=enemy?.appearance || (enemy?.type==='blind-dog'?(ASSETS.mutants?.blindDog||[])[enemy.imageIndex||0]:enemy?.type==='flesh'?(ASSETS.mutants?.flesh||[])[enemy.imageIndex||0]:enemy?.type==='boar'?(ASSETS.mutants?.boar||[])[enemy.imageIndex||0]:'');
+  const enemyBody=enemyAppearance?`<div class="enemy-body-frame"><img class="enemy-body-art" src="${esc(enemyAppearance)}" alt="Враг: ${esc(enemy.name)}" loading="lazy">${enemyWeaponArt}</div>`:`<div class="enemy-body-frame enemy-fallback">${enemyEmoji}${enemyWeaponArt}</div>`;
   const enemyStage=enemy?`<div class="enemy-stage ${enemy.type}"><div class="enemy-art-pair">${enemyPortrait}${enemyBody}</div><div class="enemy-stage-info"><b>${esc(enemy.name)}</b>${enemy.faction?`<div class="enemy-faction-row">${factionInsignia(enemy.faction)}<span>${esc(FACTIONS.find(f=>f.id===enemy.faction)?.name||enemy.faction)}</span></div>`:''}<span>${enemy.hp}/${enemy.maxHp} здоровья</span><div class="bar-track"><i class="danger" style="width:${Math.max(0,enemy.hp/enemy.maxHp*100)}%"></i></div></div></div>`:'';
   const effect=game.combatEffect && Number(game.combatEffect.until||0)>=Number(game.clock.worldMinutes||0)?game.combatEffect.type:null;
-  const combatEffect='';
+  const combatEffect=effect?`<div class="combat-effect-note">${effect==='reload'?'Перезарядка завершена':effect==='hit'?'Получен удар':effect==='block'?'Удар принят на защиту':'Действие выполнено'}</div>`:'';
   const equippedWeaponId=game.equippedWeaponId||null;
   const weapon=equippedWeaponId&&countItem(game.inventory,equippedWeaponId)>0?getItem(equippedWeaponId):null;
   const magazine=weapon?.ammo?(game.weaponMagazines?.[weapon.id]??'—'):null;
   const reserve=weapon?.ammo?(game.ammoRounds?.[weapon.ammo]??0):null;
-  const weaponSide='right';
   const consuming=game.consumptionAnimation && Number(game.consumptionAnimation.until||0)>Date.now()?getItem(game.consumptionAnimation.itemId):null;
-  const heldWeaponImage=''; // Weapon and hands are rendered as dedicated first-person 3D meshes.
   const slotState=game.equipmentSlots||{};
   const weaponSlotDefs=[['primary1','1','Первое оружие'],['primary2','2','Второе оружие'],['pistol','P','Пистолет'],['knife','N','Нож'],['binoculars','B','Бинокль'],['bolt','V','Болт']];
   const equipmentHotbar=`<div class="equipment-hotbar" aria-label="Быстрая экипировка">${weaponSlotDefs.map(([slot,key,label])=>{const itemId=slotState[slot],item=itemId?getItem(itemId):null;return `<button class="equipment-hotbar-slot ${item?'filled':''} ${itemId===game.equippedWeaponId?'active':''}" data-action="slot-select" data-slot="${slot}" title="${label}: ${esc(item?.name||'пусто')}"><small>${key}</small><span>${item?itemImage(item):'—'}</span></button>`}).join('')}</div><div class="quick-hotbar" aria-label="Быстрые предметы">${Array.from({length:4},(_,index)=>{const itemId=slotState.quick?.[index],item=itemId?getItem(itemId):null;return `<button class="quick-hotbar-slot ${item?'filled':''}" data-action="slot-select" data-slot="quick${index}" title="Быстрый предмет ${index+1}: ${esc(item?.name||'пусто')}"><small>${index+1}</small><span>${item?itemImage(item):'＋'}</span></button>`}).join('')}</div>`;
@@ -265,23 +265,23 @@ function renderLocation(game, character, state) {
     ? `<aside class="weapon-hud right combat"><div class="weapon-hud-top"><small>В РУКАХ</small></div><div class="weapon-idle-body ${consuming?'consuming':''}"><span class="weapon-hud-icon">${weaponIcon}</span><div><small>${consuming?'ИСПОЛЬЗУЕТ':'В РУКАХ'}</small><b>${esc(weaponTitle)}</b></div></div>${weapon?.ammo&&!consuming?`<div class="ammo-readout"><strong>${magazine}</strong><span>в магазине</span><strong>${reserve}</strong><span>в запасе</span></div>`:''}<div class="weapon-quick-actions">${weapon?.ammo&&!consuming?btn('↻ Зарядить','combat-reload','button tiny ghost'):''}${btn('Атака','combat-attack','button tiny danger')}${btn('Рюкзак','inventory-open','button tiny ghost')}</div></aside>`
     : `<aside class="weapon-hud right idle"><div class="weapon-hud-top"><small>В РУКАХ</small></div><div class="weapon-idle-body ${consuming?'consuming':''}"><span class="weapon-hud-icon">${weaponIcon}</span><div><small>${consuming?'ИСПОЛЬЗУЕТ':'В РУКАХ'}</small><b>${esc(weaponTitle)}</b>${weapon?btn('Убрать из рук','unequip-weapon','button tiny ghost'):''}${btn('Рюкзак','inventory-open','button tiny ghost')}</div></div></aside>`;
   const quickCombat=enemy?`<div class="combat-quickbar"><b>БОЕВЫЕ ДЕЙСТВИЯ</b>${btn('Прицелиться','combat-aim','button small')}${btn('Уклониться','combat-dodge','button small')}${btn('Защищаться','combat-defend','button small')}${btn('Граната','combat-grenade','button small danger',`${countItem(game.inventory,'rgd5')?'':'disabled'}`)}${btn('Отступить','combat-flee','button small ghost')}</div>`:'';
-  const rescueButton=game.locationId==='atp'&&!game.atpRescue?.cleared?btn('Освободить пленников','atp-rescue-start','button tiny danger'):'';
-  const areaPanel='';
-  const nearbyNpcs=npcs.slice(0,2);
-  const npcRows=nearbyNpcs.map(npc=>`<div class="npc-interaction"><button class="npc-chip" data-action="talk" data-id="${npc.id}" title="${esc(npc.activity||npc.personalTask||npc.role||'Сталкер')}"><span class="npc-scene-portrait">${avatarMarkup(npc.icon,npc.name)}${factionInsignia(npc.faction,'npc-faction-mini')}</span>${isImageSource(npc.appearance)?`<span class="npc-scene-body"><img src="${esc(npc.appearance)}" alt="Внешность ${esc(npc.name)}" loading="lazy"></span>`:''}<span class="npc-chip-label"><b>${esc(npc.name)}</b><small>${esc(npc.role||'Сталкер')}</small></span><span class="npc-talk-icon">${iconSvg('talk')}</span></button><button class="npc-trade-button" data-action="trade-open" data-id="${npc.id}" title="Предложить обмен" aria-label="Торговать с ${esc(npc.name)}">${iconSvg('trade')}</button></div>`).join('');
+  const nearbyNpcs=npcs.slice(0,8);
+  const sceneActors=nearbyNpcs.map((npc,index)=>`<button class="scene-actor scene-actor-npc actor-position-${index%5}" data-action="talk" data-id="${esc(npc.id)}" title="Поговорить: ${esc(npc.name)}">${isImageSource(npc.appearance)?`<img src="${esc(npc.appearance)}" alt="${esc(npc.name)}" loading="lazy">`:`<span class="scene-actor-placeholder">☻</span>`}<span class="scene-actor-label"><b>${esc(npc.name)}</b><small>${esc(npc.role||'Сталкер')}</small></span></button>`).join('');
+  const playerAppearance=isImageSource(character?.appearance)?character.appearance:(ASSETS.npcBodies?.[game.player?.faction]?.[0]||'');
+  const playerActor=playerAppearance?`<div class="scene-player-actor" aria-label="Персонаж игрока"><img src="${esc(playerAppearance)}" alt="${esc(character?.name||'Сталкер')}" loading="lazy"><span>${esc(character?.name||'Сталкер')}</span></div>`:'';
   const vignette=maskClass?`<div class="mask-vignette ${maskClass}"></div>`:'';
   const anomalyNames={trampoline:'Трамплин',carousel:'Карусель',vortex:'Воронка'};
   const hazardLabels=[...(location?.hazards||[]).map(h=>h==='radiation'?'☢ Радиационный очаг':'◉ Гравитационная аномалия'),...(location?.anomalies||[]).map(id=>`◉ ${anomalyNames[id]||id}`)];
   const hazards=hazardLabels.length?`<div class="scene-hazards">${hazardLabels.map(label=>`<span>${esc(label)}</span>`).join('')}</div>`:'';
   const anomaly=location?.hazards?.includes('gravity')?`<div class="anomaly-scene" aria-hidden="true"><i></i><i></i><i></i></div>`:'';
-  return `<section class="location-scene ${enemy?'in-combat':''} ${maskClass}" style="--scene-image:url('${scene}');--scene-brightness:${brightness}">
-    <canvas id="stalker-3d-world" class="stalker-3d-canvas" aria-label="Трёхмерная сцена Кордона"></canvas>
-    <div class="scene-background" style="background-image:linear-gradient(90deg,rgba(7,11,7,.75),rgba(7,11,7,.08) 55%,rgba(7,11,7,.55)),url('${scene}');filter:${brightness}"></div>${vignette}${anomaly}${heldWeaponImage}
+  return `<section class="location-scene location-scene-2d ${enemy?'in-combat':''} ${maskClass}" style="--scene-image:url('${scene}');--scene-brightness:${brightness}">
+    <div class="scene-background" style="background-image:linear-gradient(90deg,rgba(7,11,7,.72),rgba(7,11,7,.04) 55%,rgba(7,11,7,.5)),url('${scene}');filter:${brightness}"></div>${vignette}${anomaly}
     <div class="scene-topline"><div class="scene-gm"><small>GAME MASTER · ${esc(location?.name||'КОРДОН')}</small><p>${esc(gmText)}</p>${locationSceneActions?`<div class="scene-gm-actions">${locationSceneActions}</div>`:''}</div><div class="scene-clock"><b>${time.time}</b><span>${esc(time.date)}</span><small>${esc(game.weather||'Пасмурно')}</small></div></div>
-    ${emissionBanner}<div class="scene-vitals"><span>♥ ${game.player.hp}/${game.player.maxHp}</span><span>⚡ ${Math.round(game.player.stamina)}%</span><span class="${game.player.hunger>=75?'vital-warning':''}">🍞 Голод ${Math.round(game.player.hunger)}%</span><span class="${game.player.thirst>=75?'vital-warning':''}">💧 Жажда ${Math.round(game.player.thirst)}%</span><span>☢ ${countItem(game.inventory,'pripyat-dosimeter')?`Припять: ${Math.round(game.player.radiation)}%`:`${Math.round(game.player.radiation)}%`}</span>${countItem(game.inventory,'medved')?`<span>📡 Медведь: ${location?.anomalies?.length?'есть отклик':'тихо'}</span>`:''}${emissionCountdown}</div>
-    ${hazards}${enemyStage}${combatEffect}${quickCombat}
+    <div class="scene-vitals"><span>♥ ${game.player.hp}/${game.player.maxHp}</span><span>⚡ ${Math.round(game.player.stamina)}%</span><span class="${game.player.hunger>=75?'vital-warning':''}">🍞 Голод ${Math.round(game.player.hunger)}%</span><span class="${game.player.thirst>=75?'vital-warning':''}">💧 Жажда ${Math.round(game.player.thirst)}%</span><span>☢ ${Math.round(game.player.radiation)}%</span>${countItem(game.inventory,'medved')?`<span>📡 Медведь: ${location?.anomalies?.length?'есть отклик':'тихо'}</span>`:''}${emissionCountdown}</div>
+    <div class="scene-actors-layer" aria-label="Персонажи локации">${playerActor}${sceneActors}</div>
+    ${emissionBanner}${hazards}${enemyStage}${combatEffect}${quickCombat}
     ${consuming?`<div class="consumption-action-overlay"><div class="consumption-item-art">${itemImage(consuming)}</div><b>${esc(consuming.name)}</b><small>${consuming.cat==='Еда'?'Ты ешь':'Ты используешь предмет'}</small></div>`:''}
-    <div class="scene-loadout-hotbar">${equipmentHotbar}</div><div class="scene-footer scene-footer-minimal">${weaponHud}</div>
+    <div class="scene-footer scene-footer-2d"><aside class="scene-right-rail"><div class="scene-loadout-hotbar scene-loadout-hotbar-2d">${equipmentHotbar}</div>${weaponHud}</aside></div>
   </section>`;
 }
 
@@ -538,7 +538,7 @@ function renderSleep(game) {
 
 export function renderGameSettings(state) {
   return `<section class="screen-wrap settings-screen"><header class="screen-heading"><div><div class="eyebrow">СИСТЕМНЫЕ ПАРАМЕТРЫ</div><h2>Настройки</h2><p>Параметры интерфейса и локального сохранения.</p></div>${btn('← Назад','settings-back','button ghost')}</header>
-    <div class="settings-layout"><div class="panel"><h3>Управление в 3D</h3><p class="muted">Выбери схему отдельно от устройства. «Авто» включает сенсорные кнопки на телефоне и клавиатуру с мышью на ПК.</p><label class="setting-row"><span><b>Схема управления</b><small>Изменение применяется сразу в 3D-сцене.</small></span><select data-setting="controlScheme"><option value="auto" ${(state.settings.controlScheme||'auto')==='auto'?'selected':''}>Автоматически</option><option value="pc" ${state.settings.controlScheme==='pc'?'selected':''}>ПК · клавиатура и мышь</option><option value="mobile" ${state.settings.controlScheme==='mobile'?'selected':''}>Мобильное · джойстик и касания</option></select></label><small class="muted">ПК: WASD, Shift, мышь, E и ЛКМ. Телефон: левый стик, правая зона обзора, кнопки действия и огня.</small></div>
+    <div class="settings-layout">
     <div class="panel"><h3>Звуки</h3><label class="setting-row"><span><b>Звуковые эффекты</b><small>Синтезированные звуки интерфейса, аномалий и событий</small></span><input type="checkbox" data-setting="soundEnabled" ${state.settings.soundEnabled!==false?'checked':''}></label><label class="setting-row"><span><b>Громкость эффектов</b><small>Общая громкость звуковых событий</small></span><input type="range" min="0" max="1" step="0.05" data-setting="soundVolume" value="${Number(state.settings.soundVolume??0.35)}"></label></div>
     <div class="panel"><h3>Интерфейс</h3><label class="setting-row"><span><b>Уменьшить анимацию</b><small>Для слабых устройств</small></span><input type="checkbox" data-setting="reducedMotion" ${state.settings.reducedMotion?'checked':''}></label><div class="setting-row"><span><b>Ориентация</b><small>Автоматически подстраивается под вертикальный и горизонтальный экран.</small></span><span class="setting-value">AUTO</span></div><label class="setting-row"><span><b>Разрешение / масштаб интерфейса</b><small>Подстройка размера элементов под экран</small></span><select data-setting="uiScale"><option value="0.9" ${state.settings.uiScale===0.9?'selected':''}>90%</option><option value="1" ${!state.settings.uiScale||state.settings.uiScale===1?'selected':''}>100%</option><option value="1.1" ${state.settings.uiScale===1.1?'selected':''}>110%</option><option value="1.2" ${state.settings.uiScale===1.2?'selected':''}>120%</option></select></label></div>
     <div class="panel"><h3>Сохранения</h3><p class="muted">Данные хранятся в браузере этого устройства. Экспортируй файл, чтобы перенести прогресс на другой телефон или ноутбук.</p><div class="setting-actions">${btn('↓ Скачать сохранение','export-save','button primary')}<label class="button ghost upload-button">Загрузить сохранение<input type="file" id="save-upload" accept="application/json" hidden></label></div><small>Перенос между устройствами: экспорт на первом устройстве → импорт на втором.</small></div></div>
