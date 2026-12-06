@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cordon-pda-v4640-dialogue-text-navigation';
+const CACHE_NAME = 'cordon-pda-v4700-online-character-cloud-save';
 const APP_SHELL = [
   "./",
   "./index.html",

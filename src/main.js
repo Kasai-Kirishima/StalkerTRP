@@ -12,13 +12,13 @@ import { mainStoryAction } from './systems/main-story.js';
 import { toggleArtifactBelt, removeArtifactFromBelt, repairItemCondition, ensureConditionState } from './systems/equipment-condition.js';
 import { togglePda } from './systems/pda-navigation.js';
 import { advanceNavigation, navigateTo, clearNavigationTarget } from './systems/navigation.js';
-import { connectConfiguredSupabase, isDefaultOnlineConfigured, createOnlineServer, refreshOnlineServers, joinOnlineServer, leaveOnlineServer, disconnectSupabase, updateOnlinePresence, sendOnlineChat } from './systems/online.js';
+import { connectConfiguredSupabase, isDefaultOnlineConfigured, createOnlineServer, refreshOnlineServers, joinOnlineServer, leaveOnlineServer, disconnectSupabase, updateOnlinePresence, sendOnlineChat, loadOnlineCharacterSave, saveOnlineCharacter } from './systems/online.js';
 
 const root = document.getElementById('app');
 let state = loadState();
 state.screen = 'menu';
 state.settings.weaponHudSide ||= 'right';
-state.online = { configured:isDefaultOnlineConfigured(), connecting:false, connected:false, status:'', error:'', servers:[], players:[], chat:[], currentServer:null, playerId:state.online?.playerId||'', chatScope:state.online?.chatScope||'global' };
+state.online = { configured:isDefaultOnlineConfigured(), connecting:false, connected:false, status:'', error:'', servers:[], players:[], chat:[], currentServer:null, pendingServer:null, lastServerId:state.online?.lastServerId||'', playerId:state.online?.playerId||'', chatScope:state.online?.chatScope||'global' };
 delete state.settings.supabaseUrl;
 delete state.settings.supabaseAnonKey;
 delete state.settings.controlScheme;
@@ -27,7 +27,14 @@ state.ui = { ...(state.ui||{}), tab:'location', pdaOpen:false, modal:null, notif
 let previousScreen = 'menu';
 let toastTimer = null;
 let onlineRefreshTimer = null;
+let onlineSaveTimer = null;
 const soundEngine = createSoundEngine(() => state.settings || {});
+
+function sharedCharacterAsset(value) {
+  const src=String(value||'').trim();
+  if (src.length>400) return '';
+  return src.startsWith('./assets/') || src.startsWith('assets/') || src.startsWith('/assets/') ? src : '';
+}
 
 function persist() {
   if (state.game && state.activeCharacterId) {
@@ -50,11 +57,39 @@ function persist() {
     const character=state.characters.find(entry=>entry.id===state.activeCharacterId);
     updateOnlinePresence({
       player_name:character?.name||'Гость', character_name:character?.name||'Гость',
+      character_id:character?.id||null, avatar:sharedCharacterAsset(character?.avatar), appearance:sharedCharacterAsset(character?.appearance),
+      rank:character?.rank||'Новичок',
       faction:state.game?.player?.faction||character?.faction||'loner',
       location_id:state.game?.locationId||null, current_area_id:state.game?.currentAreaId||null,
     });
+    scheduleOnlineCharacterSave();
   }
 }
+
+function scheduleOnlineCharacterSave() {
+  const server=state.online?.currentServer;
+  const character=state.characters.find(entry=>entry.id===state.activeCharacterId);
+  if (!server || !character || !state.game) return;
+  if (onlineSaveTimer) clearTimeout(onlineSaveTimer);
+  const snapshot = typeof structuredClone === 'function'
+    ? structuredClone(state.game)
+    : JSON.parse(JSON.stringify(state.game));
+  onlineSaveTimer = setTimeout(async()=>{
+    onlineSaveTimer=null;
+    try { await saveOnlineCharacter(server.id, character, snapshot); }
+    catch(error) { console.warn('Cloud character save failed:', error); state.online.saveError=error?.message||'Не удалось сохранить игру в облаке.'; }
+  }, 900);
+}
+
+async function flushOnlineCharacterSave() {
+  if (onlineSaveTimer) { clearTimeout(onlineSaveTimer); onlineSaveTimer=null; }
+  const server=state.online?.currentServer;
+  const character=state.characters.find(entry=>entry.id===state.activeCharacterId);
+  if (!server || !character || !state.game) return;
+  try { await saveOnlineCharacter(server.id, character, state.game); }
+  catch(error) { state.online.saveError=error?.message||'Не удалось сохранить облачное сохранение.'; console.warn('Cloud save flush failed:',error); }
+}
+
 
 function toast(message, kind='info') {
   state.ui.notification = message;
@@ -72,15 +107,32 @@ function toast(message, kind='info') {
 }
 
 async function joinGameServer(server) {
-  const character=state.characters.find(entry=>entry.id===state.activeCharacterId) || state.characters[0] || null;
+  let character=state.characters.find(entry=>entry.id===state.activeCharacterId) || state.characters[0] || null;
+  const cloudSave=await loadOnlineCharacterSave(server.id);
+  if (cloudSave?.character_data && cloudSave?.game_state) {
+    const restored={...cloudSave.character_data,id:String(cloudSave.character_id),game:cloudSave.game_state};
+    const existingIndex=state.characters.findIndex(entry=>entry.id===restored.id);
+    if (existingIndex>=0) state.characters[existingIndex]=restored;
+    else state.characters.push(restored);
+    character=restored;
+    state.activeCharacterId=restored.id;
+    state.game=restored.game;
+    ensureEquipmentSlots(state.game);
+  }
+  if (!character) throw new Error('Сначала создай персонажа — без него нельзя войти в Зону.');
+  if (!character.game) throw new Error('Персонаж ещё не готов. Закончи выбор стартового снаряжения.');
+  state.activeCharacterId=character.id;
+  state.game=character.game;
   const playerId=state.online.playerId || globalThis.crypto?.randomUUID?.() || `player-${Date.now()}-${Math.random().toString(36).slice(2,8)}`;
   const player={
     player_id:playerId,
-    player_name:character?.name||'Гость',
-    character_name:character?.name||'Гость',
-    faction:character?.faction||'loner',
-    location_id:state.game?.locationId||character?.game?.locationId||null,
-    current_area_id:state.game?.currentAreaId||character?.game?.currentAreaId||null
+    player_name:character.name||'Сталкер',
+    character_name:character.name||'Сталкер',
+    character_id:character.id,
+    avatar:sharedCharacterAsset(character.avatar), appearance:sharedCharacterAsset(character.appearance), rank:character.rank||'Новичок',
+    faction:character.faction||'loner',
+    location_id:state.game?.locationId||character.game?.locationId||null,
+    current_area_id:state.game?.currentAreaId||character.game?.currentAreaId||null
   };
   const joined=await joinOnlineServer(server.id,player,{
     onPlayersChanged:players=>{
@@ -95,13 +147,43 @@ async function joinGameServer(server) {
   });
   state.online.playerId=joined.playerId;
   state.online.currentServer=server;
+  state.online.lastServerId=server.id;
   state.online.players=joined.players;
   state.online.chat=joined.chat||[];
   state.online.connected=true;
   state.online.status=`Ты на сервере «${server.name}».`;
   state.online.error='';
+  await saveOnlineCharacter(server.id,character,state.game);
   return joined;
 }
+
+async function enterOnlineServer(server) {
+  if (!server) throw new Error('Сервер не выбран.');
+  const cloudSave=await loadOnlineCharacterSave(server.id);
+  const localCharacter=state.characters.find(entry=>entry.id===state.activeCharacterId) || state.characters.find(entry=>entry.game) || null;
+  if (!cloudSave && !localCharacter) {
+    state.online.pendingServer=server;
+    beginNewCharacter();
+    toast('Сначала создай персонажа. После выбора снаряжения он автоматически войдёт на сервер.','info');
+    return false;
+  }
+  if (!cloudSave && localCharacter && !localCharacter.game) {
+    state.online.pendingServer=server;
+    state.pendingCharacter=localCharacter;
+    state.activeCharacterId=null;
+    state.loadout={selected:{}};
+    setScreen('loadout');
+    toast('Закончи стартовый комплект — затем войдёшь на сервер.','info');
+    return false;
+  }
+  await joinGameServer(server);
+  state.online.pendingServer=null;
+  state.ui.tab='location'; state.ui.pdaOpen=false; state.ui.modal=null;
+  state.screen='game';
+  persist(); render();
+  return true;
+}
+
 
 function startOnlineServerRefresh() {
   if (onlineRefreshTimer) clearInterval(onlineRefreshTimer);
@@ -278,7 +360,7 @@ function characterFromDraft() {
   };
 }
 
-function finishLoadout() {
+async function finishLoadout() {
   const selected=state.loadout.selected || {};
   const factionId=state.pendingCharacter?.faction||state.draft?.faction||'loner';
   const factionGear=STARTER_LOADOUT_BY_FACTION[factionId]||STARTER_LOADOUT_BY_FACTION.loner;
@@ -340,8 +422,24 @@ function finishLoadout() {
   state.screen='game';
   describeLocation(state.game);
   persist();
+  const pendingServer=state.online?.pendingServer;
+  if (pendingServer) {
+    try {
+      state.online.status=`Персонаж создан. Вхожу на «${pendingServer.name}»…`;
+      await joinGameServer(pendingServer);
+      state.online.pendingServer=null;
+      state.screen='game'; state.ui.tab='location'; state.ui.pdaOpen=false;
+      toast(`Персонаж ${character.name} создан. Ты вошёл на сервер «${pendingServer.name}».`,'success');
+    } catch(error) {
+      state.online.error=error?.message||'Персонаж создан, но вход на сервер не удался.';
+      toast(state.online.error,'warning');
+      state.screen='online';
+    }
+  } else {
+    toast(`Добро пожаловать на Кордон, ${character.name}.`);
+  }
+  persist();
   render();
-  toast(`Добро пожаловать на Кордон, ${character.name}.`);
 }
 
 function selectCharacter(id) {
@@ -366,6 +464,12 @@ function selectCharacter(id) {
   if (state.game.mainStory?.stage==='meet-wolf' && !state.game.mainStory.noteShown) { state.game.mainStory.noteShown=true; state.ui.modal='story-note'; }
   state.account.sessions=(state.account.sessions||0)+1;
   state.screen='game';
+  const pendingServer=state.online?.pendingServer;
+  if (pendingServer) {
+    (async()=>{ try { await joinGameServer(pendingServer); state.online.pendingServer=null; state.screen='game'; persist(); render(); }
+      catch(error){state.online.error=error?.message||'Не удалось войти на сервер.';state.screen='online';render();} })();
+    return;
+  }
   persist();
   render();
 }
@@ -473,11 +577,17 @@ root.addEventListener('click', (event) => {
     const region=document.getElementById('online-server-region')?.value||'EU';
     (async()=>{ try {
       state.online.error=''; state.online.status='Создаю сервер…'; render();
-      const character=state.characters.find(entry=>entry.id===state.activeCharacterId);
+      const character=state.characters.find(entry=>entry.id===state.activeCharacterId) || state.characters.find(entry=>entry.game) || null;
       const server=await createOnlineServer({name,region,ownerName:character?.name||'Сталкер'});
-      await joinGameServer(server);
       state.online.servers=await refreshOnlineServers();
-      state.online.status=`Сервер «${server.name}» создан. Ты автоматически подключён.`;
+      if (!character) {
+        state.online.pendingServer=server;
+        beginNewCharacter();
+        toast('Сервер создан. Создай персонажа — после выбора снаряжения автоматически войдёшь в игру.','info');
+      } else {
+        await enterOnlineServer(server);
+        if(state.screen==='online') state.online.status=`Сервер «${server.name}» создан. Персонаж подключён.`;
+      }
       state.online.error='';
     } catch(error) { state.online.error=error?.message||'Не удалось создать сервер.'; state.online.status=''; }
       render(); persist();
@@ -489,28 +599,33 @@ root.addEventListener('click', (event) => {
     if (Number(server.onlinePlayers||0)>=Number(server.maxPlayers||16)) { state.online.error='На сервере нет свободных мест.'; return render(); }
     (async()=>{ try {
       state.online.error=''; state.online.status=`Подключение к «${server.name}»…`; render();
-      await joinGameServer(server);
+      await enterOnlineServer(server);
       state.online.servers=await refreshOnlineServers();
-      persist(); render();
+      if(state.screen==='online') render();
     } catch(error) { state.online.error=error?.message||'Не удалось войти на сервер.'; state.online.status=''; render(); }
     })(); return;
   }
+  if (action==='online-start-game') {
+    const server=state.online.currentServer;
+    if (!server) return;
+    (async()=>{ try { await enterOnlineServer(server); } catch(error) { state.online.error=error?.message||'Не удалось начать игру.'; render(); } })();
+    return;
+  }
   if (action==='online-leave') {
-    (async()=>{await leaveOnlineServer();state.online.currentServer=null;state.online.players=[];state.online.status='Ты покинул сервер.';render();persist();})(); return;
+    (async()=>{await flushOnlineCharacterSave(); await leaveOnlineServer();state.online.currentServer=null;state.online.players=[];state.online.status='Ты покинул сервер.';render();persist();})(); return;
   }
   if (action==='online-disconnect') {
     stopOnlineServerRefresh();
-    (async()=>{await disconnectSupabase();state.online.currentServer=null;state.online.players=[];state.online.connected=false;state.online.servers=[];state.online.chat=[];state.online.status='Отключено от Supabase.';render();persist();})(); return;
+    (async()=>{await flushOnlineCharacterSave(); await disconnectSupabase();state.online.currentServer=null;state.online.players=[];state.online.connected=false;state.online.servers=[];state.online.chat=[];state.online.status='Отключено от Supabase.';render();persist();})(); return;
   }
   if (action==='play') return setScreen('characters');
   if (action==='account') return setScreen('account');
   if (action==='settings') { previousScreen=state.screen; return setScreen('settings'); }
   if (action==='settings-back') return setScreen(previousScreen || 'menu');
   if (action==='back-menu') { persist(); return setScreen('menu'); }
-  if (action==='back-characters') return setScreen('characters');
+  if (action==='back-characters') { if(state.online?.pendingServer){state.online.pendingServer=null;state.screen='online';render();toast('Вход на сервер отменён.','info');return;} return setScreen('characters'); }
   if (action==='create-character') return beginNewCharacter();
   if (action==='back-create') return setScreen('create');
-  if (action==='back-characters') return setScreen('characters');
   if (action==='exit') { state.ui.modal='exit'; return render(); }
   if (action==='close-modal') { const previous=state.ui.modalReturn||null; const closing=state.ui.modal; state.ui.modal=state.ui.modal==='item-details'?'inventory-panel':previous; state.ui.modalReturn=null; state.ui.exploreSpotId=null; if(!state.ui.pdaOpen && !state.ui.modal && (closing==='inventory-panel'||closing==='repair-panel'||closing==='trade-panel'||closing==='item-details')) state.ui.tab='location'; persist(); return render(); }
   if (action==='story-note-close') { state.ui.modal=null; persist(); return render(); }
@@ -972,11 +1087,17 @@ root.addEventListener('submit', (event) => {
     const region=event.target.querySelector('#online-server-region')?.value||'EU';
     (async()=>{ try {
       state.online.error=''; state.online.status='Создаю сервер…'; render();
-      const character=state.characters.find(entry=>entry.id===state.activeCharacterId);
+      const character=state.characters.find(entry=>entry.id===state.activeCharacterId) || state.characters.find(entry=>entry.game) || null;
       const server=await createOnlineServer({name,region,ownerName:character?.name||'Сталкер'});
-      await joinGameServer(server);
       state.online.servers=await refreshOnlineServers();
-      state.online.status=`Сервер «${server.name}» создан. Ты автоматически подключён.`;
+      if (!character) {
+        state.online.pendingServer=server;
+        beginNewCharacter();
+        toast('Сервер создан. Создай персонажа — после выбора снаряжения автоматически войдёшь в игру.','info');
+      } else {
+        await enterOnlineServer(server);
+        if(state.screen==='online') state.online.status=`Сервер «${server.name}» создан. Персонаж подключён.`;
+      }
       state.online.error='';
     } catch(error) { state.online.error=error?.message||'Не удалось создать сервер.'; state.online.status=''; }
       render(); persist();
@@ -1029,6 +1150,6 @@ setInterval(()=>{
   updateClockDisplays();
 },15000);
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=4640').catch(()=>{}));
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=4700').catch(()=>{}));
 }
 render();

@@ -378,7 +378,10 @@ language plpgsql
 security definer
 set search_path = pg_catalog, public
 as $$
-declare v_server public.game_servers; v_active_players integer;
+declare
+  v_server public.game_servers;
+  v_active_players integer;
+  v_clean_name text := left(regexp_replace(coalesce(nullif(trim(p_player_name),''),'Сталкер'), '[<>]', '', 'g'), 32);
 begin
   if auth.uid() is null then raise exception 'Нужна авторизация Supabase.'; end if;
   if p_faction not in ('loner','bandit','military') then raise exception 'Неизвестная группировка.'; end if;
@@ -395,11 +398,15 @@ begin
   if v_active_players >= v_server.max_players then raise exception 'На сервере нет свободных мест.'; end if;
 
   insert into public.online_profiles(user_id,player_name,faction,server_id,location_id,area_id,updated_at)
-  values(auth.uid(),left(regexp_replace(coalesce(nullif(trim(p_player_name),''),'Сталкер'),'[<>]','','g'),32),p_faction,p_server_id,p_location_id,p_area_id,now())
+  values(auth.uid(),v_clean_name,p_faction,p_server_id,p_location_id,p_area_id,now())
   on conflict(user_id) do update set
     player_name=excluded.player_name, faction=excluded.faction,
     server_id=excluded.server_id, location_id=excluded.location_id,
     area_id=excluded.area_id, updated_at=now();
+
+  update public.game_servers
+     set owner_name=v_clean_name
+   where id=p_server_id and owner_id=auth.uid();
 end;
 $$;
 revoke all on function public.set_online_context(uuid,text,text,text,text) from public, anon;
@@ -453,3 +460,47 @@ create index if not exists game_chat_messages_user_created_idx on public.game_ch
 create index if not exists game_servers_owner_id_idx on public.game_servers(owner_id);
 create index if not exists world_stashes_owner_id_idx on public.world_stashes(owner_id);
 create index if not exists world_stashes_server_id_idx on public.world_stashes(server_id);
+
+-- ------------------------------------------------------------
+-- 7) Private per-player character and game saves.
+-- Other players never receive this payload; their public scene presence
+-- is delivered separately through the server's Presence channel.
+-- ------------------------------------------------------------
+create table if not exists public.player_game_saves (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  server_id uuid not null references public.game_servers(id) on delete cascade,
+  character_id text not null check (char_length(character_id) between 1 and 64),
+  character_data jsonb not null default '{}'::jsonb check (jsonb_typeof(character_data) = 'object'),
+  game_state jsonb not null default '{}'::jsonb check (jsonb_typeof(game_state) = 'object'),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, server_id)
+);
+alter table public.player_game_saves enable row level security;
+drop policy if exists "Players read their own game save" on public.player_game_saves;
+create policy "Players read their own game save" on public.player_game_saves
+  for select to authenticated using (user_id = (select auth.uid()));
+drop policy if exists "Players create their own game save while joined" on public.player_game_saves;
+create policy "Players create their own game save while joined" on public.player_game_saves
+  for insert to authenticated with check (
+    user_id = (select auth.uid()) and exists (
+      select 1 from public.online_profiles p where p.user_id = (select auth.uid())
+        and p.server_id = player_game_saves.server_id
+    )
+  );
+drop policy if exists "Players update their own game save while joined" on public.player_game_saves;
+create policy "Players update their own game save while joined" on public.player_game_saves
+  for update to authenticated using (
+    user_id = (select auth.uid()) and exists (
+      select 1 from public.online_profiles p where p.user_id = (select auth.uid())
+        and p.server_id = player_game_saves.server_id
+    )
+  ) with check (
+    user_id = (select auth.uid()) and exists (
+      select 1 from public.online_profiles p where p.user_id = (select auth.uid())
+        and p.server_id = player_game_saves.server_id
+    )
+  );
+grant select, insert, update on public.player_game_saves to authenticated;
+revoke all on public.player_game_saves from anon;
+create index if not exists player_game_saves_server_updated_idx
+  on public.player_game_saves(server_id, updated_at desc);

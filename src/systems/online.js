@@ -18,6 +18,12 @@ let lastContextKey = '';
 let lastChatSentAt = 0;
 let openStashPassword = '';
 
+function safeSharedAsset(value) {
+  const src=String(value||'').trim();
+  if (src.length>400) return '';
+  return src.startsWith('./assets/') || src.startsWith('assets/') || src.startsWith('/assets/') ? src : '';
+}
+
 function normalizeServer(row) {
   return {
     id: String(row.id), name: String(row.name || 'Без названия'),
@@ -303,6 +309,52 @@ export async function mutateOnlineStash(stashId, action, itemId = '', quantity =
     p_stash_id: stashId, p_action: action, p_item_id: String(itemId || ''),
     p_quantity: Math.max(1, Math.min(20, Math.floor(Number(quantity) || 1))), p_password: String(password || '')
   });
+}
+
+
+// Private per-player save. Other players never receive inventory, biography or quest state.
+export async function loadOnlineCharacterSave(serverId) {
+  if (!client) throw new Error('Сначала подключись к Supabase.');
+  const { data, error } = await client.from('player_game_saves')
+    .select('character_id,character_data,game_state,updated_at')
+    .eq('server_id', String(serverId)).maybeSingle();
+  if (error) throw new Error(mapSupabaseError(error, 'Не удалось загрузить персонажа из облака'));
+  return data || null;
+}
+
+export async function saveOnlineCharacter(serverId, character, gameState) {
+  if (!client) throw new Error('Сначала подключись к Supabase.');
+  if (!activeServerId || String(serverId) !== activeServerId) {
+    throw new Error('Сначала войди на этот сервер.');
+  }
+  if (!character?.id || !character?.name || !gameState || typeof gameState !== 'object') {
+    throw new Error('Сохранение персонажа неполное.');
+  }
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData?.user?.id) {
+    throw new Error(mapSupabaseError(userError || 'Нет сессии', 'Не удалось сохранить персонажа'));
+  }
+  const characterData = {
+    id: String(character.id).slice(0,64),
+    name: String(character.name).replace(/[<>]/g,'').slice(0,32),
+    faction: String(character.faction || 'loner'),
+    rank: String(character.rank || 'Новичок').slice(0,32),
+    avatar: safeSharedAsset(character.avatar),
+    appearance: safeSharedAsset(character.appearance),
+    spawnName: String(character.spawnName || 'Кордон').slice(0,80),
+    stats: character.stats && typeof character.stats === 'object' ? character.stats : {},
+    money: Number(character.money || 0)
+  };
+  const { error } = await client.from('player_game_saves').upsert({
+    user_id: userData.user.id,
+    server_id: activeServerId,
+    character_id: characterData.id,
+    character_data: characterData,
+    game_state: gameState,
+    updated_at: new Date().toISOString()
+  }, { onConflict:'user_id,server_id' });
+  if (error) throw new Error(mapSupabaseError(error, 'Не удалось сохранить игру в облаке'));
+  return { saved:true, updatedAt:new Date().toISOString() };
 }
 
 export async function leaveOnlineServer() {

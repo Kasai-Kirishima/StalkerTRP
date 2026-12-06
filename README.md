@@ -1,4 +1,4 @@
-# STALKER Cordon v4.6.4 — 2D Online
+# STALKER Cordon v4.7.0 — 2D Online Co-op
 
 This release keeps the illustrated 2D game and its shared Supabase room/chat layer. The local player is not drawn on their own location background; only other connected players are shown there. Keyboard arrows, WASD and the on-screen direction pad are removed. Movement is initiated with natural-language text commands or by selecting a destination in the PDA and continuing the route there.
 
@@ -73,4 +73,14 @@ Then open `http://localhost:8000`.
 npm test
 ```
 
-See `SUPABASE_SETUP_RU.md` for the concise owner setup checklist and `CHANGELOG_v4.6.4.md` for release notes.
+See `SUPABASE_SETUP_RU.md` for the owner setup checklist and `CHANGELOG_v4.7.0.md` for the current release notes.
+
+
+## v4.7.0 online play flow
+
+- Joining a server now routes directly into the character flow or the 2D game scene.
+- Players without a character are prompted to create one; after choosing a starter loadout they are automatically returned to the pending server and enter the Zone.
+- The server creator is routed through the same flow, so a room is no longer just a chat lobby.
+- Per-player character metadata and game state are backed up to `public.player_game_saves`, scoped to the authenticated owner and server with RLS. Cloud state is restored on a later join from another device.
+- Public Presence still shares only the display identity and current location/sub-location; other players remain visible while the local player remains hidden from their own scene.
+- The in-game inventory, quests, NPC state and dialogue remain private to each player. Server chat and existing server stash RPCs remain shared. This release does not yet implement shared NPC/quest world-state or synchronized player combat.

@@ -2122,6 +2122,9 @@ html { zoom: var(--ui-scale, 1); }
 .message-entry.gm{border-left:3px solid #b9c970;background:rgba(39,48,29,.72)}
 .message-entry.gm .message-meta span{color:#d6e59b}
 .scene-actor-online{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;width:clamp(64px,9vw,112px);height:100%;max-height:230px;pointer-events:none;z-index:5;filter:drop-shadow(0 5px 8px #000b)}
+.scene-actor-online-image{display:block;max-width:100%;width:auto;height:min(34vh,190px);object-fit:contain;object-position:center bottom;filter:drop-shadow(0 3px 7px #000b)}
+.online-player-portrait{width:42px;height:52px;object-fit:contain;background:#0d140d;border:1px solid #526344}
+.online-play-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px}
 .online-actor-mark{display:grid;place-items:center;width:62px;height:62px;border-radius:50%;border:2px solid #a8c1a0;background:radial-gradient(circle,#405b3d,#172318);color:#b5dd92;font-size:20px;box-shadow:0 3px 16px #0009}
 .online-screen{width:min(1000px,calc(100% - 36px))}
 .online-connection-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}
