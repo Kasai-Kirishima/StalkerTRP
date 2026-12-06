@@ -13,7 +13,7 @@ import { toggleArtifactBelt, removeArtifactFromBelt, repairItemCondition, ensure
 import { moveScenePlayer, ensureScenePosition } from './systems/movement.js';
 import { togglePda } from './systems/pda-navigation.js';
 import { advanceNavigation, navigateTo, clearNavigationTarget } from './systems/navigation.js';
-import { connectSupabase, createOnlineServer, refreshOnlineServers, joinOnlineServer, leaveOnlineServer, updateOnlinePresence, sendOnlineChat } from './systems/online.js';
+import { connectSupabase, createOnlineServer, refreshOnlineServers, joinOnlineServer, leaveOnlineServer, disconnectSupabase, updateOnlinePresence, sendOnlineChat } from './systems/online.js';
 
 const root = document.getElementById('app');
 let state = loadState();
@@ -52,7 +52,8 @@ function persist() {
     updateOnlinePresence({
       player_name:character?.name||'Гость', character_name:character?.name||'Гость',
       faction:state.game?.player?.faction||character?.faction||'loner',
-      location_id:state.game?.locationId||null, current_area_id:state.game?.currentAreaId||null
+      location_id:state.game?.locationId||null, current_area_id:state.game?.currentAreaId||null,
+      scene_x:Number(state.game?.player?.scenePosition?.x ?? 12), scene_y:Number(state.game?.player?.scenePosition?.y ?? 0)
     });
   }
 }
@@ -469,14 +470,20 @@ root.addEventListener('click', (event) => {
   if (action==='online-connect') {
     const url=document.getElementById('supabase-url')?.value?.trim()||'';
     const key=document.getElementById('supabase-anon-key')?.value?.trim()||'';
-    state.online.error=''; state.online.status='Подключение к Supabase…'; render();
+    state.online.error=''; state.online.status=state.online.connected?'Обновляю список серверов…':'Подключение к Supabase…'; render();
     (async()=>{ try {
-      await leaveOnlineServer();
-      const servers=await connectSupabase(url,key);
-      state.settings.supabaseUrl=url; state.settings.supabaseAnonKey=key;
-      state.online.connected=true; state.online.currentServer=null; state.online.players=[];
-      state.online.servers=servers; state.online.status=`Подключено. Найдено серверов: ${servers.length}.`; state.online.error='';
-    } catch(error) { state.online.connected=false; state.online.error=error?.message||'Не удалось подключиться к Supabase.'; state.online.status=''; }
+      if (state.online.connected) {
+        const servers=await refreshOnlineServers();
+        state.online.servers=servers;
+        state.online.status=`Список обновлён. Серверов: ${servers.length}.`;
+      } else {
+        const servers=await connectSupabase(url,key);
+        state.settings.supabaseUrl=url; state.settings.supabaseAnonKey=key;
+        state.online.connected=true; state.online.currentServer=null; state.online.players=[];
+        state.online.servers=servers; state.online.status=`Подключено. Найдено серверов: ${servers.length}.`;
+      }
+      state.online.error='';
+    } catch(error) { state.online.error=error?.message||'Не удалось подключиться к Supabase.'; state.online.status=''; }
       persist(); render();
     })(); return;
   }
@@ -500,13 +507,14 @@ root.addEventListener('click', (event) => {
       state.online.error=''; state.online.status=`Подключение к «${server.name}»…`; render();
       const character=state.characters.find(entry=>entry.id===state.activeCharacterId) || state.characters[0] || null;
       const playerId=state.online.playerId || globalThis.crypto?.randomUUID?.() || `player-${Date.now()}-${Math.random().toString(36).slice(2,8)}`;
-      const player={player_id:playerId,player_name:character?.name||'Гость',character_name:character?.name||'Гость',faction:character?.faction||'loner',location_id:state.game?.locationId||character?.game?.locationId||null,current_area_id:state.game?.currentAreaId||character?.game?.currentAreaId||null};
+      const initialPosition=state.game?.player?.scenePosition||character?.game?.player?.scenePosition||{x:12,y:0};
+      const player={player_id:playerId,player_name:character?.name||'Гость',character_name:character?.name||'Гость',faction:character?.faction||'loner',location_id:state.game?.locationId||character?.game?.locationId||null,current_area_id:state.game?.currentAreaId||character?.game?.currentAreaId||null,scene_x:Number(initialPosition.x??12),scene_y:Number(initialPosition.y??0)};
       const joined=await joinOnlineServer(server.id,player,{
         onPlayersChanged:players=>{state.online.players=players;if(state.screen==='online'||state.screen==='game')render();},
-        onChatMessage:message=>{state.online.chat=[...(state.online.chat||[]).filter(entry=>!(entry.player_id===message.player_id&&entry.sent_at===message.sent_at)),message].slice(-120);if(state.screen==='online'||(state.screen==='game'&&(state.ui.pdaOpen||state.ui.tab==='location')))render();}
+        onChatMessage:message=>{const list=state.online.chat||[];if(!list.some(entry=>entry.id===message.id)){state.online.chat=[...list,message].slice(-120);}if(state.screen==='online'||(state.screen==='game'&&(state.ui.pdaOpen||state.ui.tab==='location')))render();}
       });
       state.online.playerId=joined.playerId; state.online.currentServer=server;
-      state.online.players=joined.players; state.online.connected=true; state.online.status=`Ты на сервере «${server.name}».`; state.online.error='';
+      state.online.players=joined.players; state.online.chat=joined.chat||[]; state.online.connected=true; state.online.status=`Ты на сервере «${server.name}».`; state.online.error='';
       persist(); render();
     } catch(error) { state.online.error=error?.message||'Не удалось войти на сервер.'; state.online.status=''; render(); }
     })(); return;
@@ -515,7 +523,7 @@ root.addEventListener('click', (event) => {
     (async()=>{await leaveOnlineServer();state.online.currentServer=null;state.online.players=[];state.online.status='Ты покинул сервер.';render();persist();})(); return;
   }
   if (action==='online-disconnect') {
-    (async()=>{await leaveOnlineServer();state.online.currentServer=null;state.online.players=[];state.online.connected=false;state.online.servers=[];state.online.status='Отключено от Supabase.';render();persist();})(); return;
+    (async()=>{await disconnectSupabase();state.online.currentServer=null;state.online.players=[];state.online.connected=false;state.online.servers=[];state.online.chat=[];state.online.status='Отключено от Supabase.';render();persist();})(); return;
   }
   if (action==='play') return setScreen('characters');
   if (action==='account') return setScreen('account');
@@ -1042,6 +1050,6 @@ setInterval(()=>{
   updateClockDisplays();
 },15000);
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=4510').catch(()=>{}));
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=4600').catch(()=>{}));
 }
 render();

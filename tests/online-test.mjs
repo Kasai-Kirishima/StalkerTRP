@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { validateSupabaseConfig, validateChatText } from '../src/systems/online.js';
+
+assert.equal(validateSupabaseConfig('https://example.supabase.co', 'sb_publishable_123456789012345678901234'), null,
+  'a public Supabase publishable key should be accepted');
+assert.equal(validateSupabaseConfig('https://example.supabase.co', 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiJ9.signature'), null,
+  'the legacy public anon JWT should be accepted');
+assert.match(validateSupabaseConfig('https://example.supabase.co', 'sb_secret_123456789012345678901234'), /секретный|Secret|secret/i,
+  'a Supabase secret key must be rejected in the browser');
+const serviceRolePayload = Buffer.from(JSON.stringify({ role: 'service_role' })).toString('base64url');
+assert.match(validateSupabaseConfig('https://example.supabase.co', `eyJhbGciOiJIUzI1NiJ9.${serviceRolePayload}.signature`), /service_role/i,
+  'a legacy service_role JWT must be rejected in the browser');
+assert.ok(validateSupabaseConfig('not-a-url', 'sb_publishable_123456789012345678901234'));
+assert.ok(validateSupabaseConfig('https://example.supabase.co', ''));
+assert.equal(validateChatText('Всем привет, я на ферме.'), null);
+assert.match(validateChatText('Напиши мне на name@example.com'), /электронной почты/i);
+assert.match(validateChatText('Смотри https://example.com'), /Ссылки/i);
+assert.match(validateChatText(''), /пустое/i);
+assert.match(validateChatText('x'.repeat(241)), /240 символов/i);
+
+const sql = fs.readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8');
+for (const required of [
+  'public.game_servers', 'public.online_profiles', 'public.game_chat_messages',
+  'public.set_online_context', 'public.send_game_chat',
+  'Cordon players can receive server presence', 'Cordon players can publish server presence',
+  'Players read chat visible to their profile', 'alter publication supabase_realtime add table public.game_chat_messages'
+]) assert.ok(sql.includes(required), `Supabase schema must include ${required}`);
+assert.match(sql, /enable row level security/i, 'all online tables must use RLS');
+assert.doesNotMatch(sql, /sb_secret_[A-Za-z0-9]{12,}/i, 'the schema must not contain an actual secret-key value');
+
+const main = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+const views = fs.readFileSync(new URL('../src/ui/views.js', import.meta.url), 'utf8');
+assert.match(main, /disconnectSupabase/, 'the game must fully disconnect from Supabase');
+assert.match(main, /scene_x:/, 'the game must publish the player’s 2D x position');
+assert.match(main, /joined\.chat/, 'the game must load persistent chat history on join');
+assert.match(views, /scene-actor-online/, 'online players must appear in the 2D scene');
+assert.match(views, /сохраняемый чат/i, 'the online screen must describe persistent chat');
+console.log('Supabase online tests passed.');

@@ -2124,7 +2124,7 @@ html { zoom: var(--ui-scale, 1); }
 .gm-history-link{display:inline-flex;margin-top:8px;padding:4px 7px;border:1px solid rgba(187,202,126,.42);background:rgba(28,37,24,.8);color:#d7e3a2;font-size:10px}
 .message-entry.gm{border-left:3px solid #b9c970;background:rgba(39,48,29,.72)}
 .message-entry.gm .message-meta span{color:#d6e59b}
-.scene-actor-online{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;pointer-events:none;z-index:5}
+.scene-actor-online{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;width:clamp(64px,9vw,112px);height:100%;max-height:230px;pointer-events:none;z-index:5;filter:drop-shadow(0 5px 8px #000b)}
 .online-actor-mark{display:grid;place-items:center;width:62px;height:62px;border-radius:50%;border:2px solid #a8c1a0;background:radial-gradient(circle,#405b3d,#172318);color:#b5dd92;font-size:20px;box-shadow:0 3px 16px #0009}
 .online-screen{width:min(1000px,calc(100% - 36px))}
 .online-connection-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}

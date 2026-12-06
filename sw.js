@@ -1,9 +1,10 @@
-const CACHE_NAME = 'cordon-pda-v4510-text-pda-navigation';
+const CACHE_NAME = 'cordon-pda-v4600-supabase-persistent-chat';
 const APP_SHELL = [
   "./",
   "./index.html",
   "./styles.css",
   "./src/systems/online.js",
+  "./supabase/schema.sql",
   "./src/systems/movement.js",
   "./src/systems/pda-navigation.js",
   "./src/systems/navigation.js",
