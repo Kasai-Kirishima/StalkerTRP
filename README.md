@@ -1,6 +1,6 @@
-# STALKER Cordon v4.7.0 — 2D Online Co-op
+# STALKER Cordon v4.7.1 — 2D Online Co-op
 
-This release keeps the illustrated 2D game and its shared Supabase room/chat layer. The local player is not drawn on their own location background; only other connected players are shown there. Keyboard arrows, WASD and the on-screen direction pad are removed. Movement is initiated with natural-language text commands or by selecting a destination in the PDA and continuing the route there.
+This release keeps the illustrated 2D game and its shared Supabase room/chat layer. Every player now has an isolated character profile and progress for each server (account ID + server ID). The local player is not drawn on their own location background; only other connected players are shown there. Keyboard arrows, WASD and the on-screen direction pad are removed. Movement is initiated with natural-language text commands or by selecting a destination in the PDA and continuing the route there.
 
 ## Text and PDA navigation
 
@@ -37,7 +37,7 @@ The room browser refreshes every 20 seconds while open. It shows active player c
 
 Never place a Supabase secret key, `service_role` key, or database password in browser code. Authorization is enforced with RLS and authenticated RPC functions.
 
-The live project has the game tables, RLS policies, server room capacity/heartbeat RPCs, secure stash RPCs, private server Presence policies, and persistent chat. The two online migrations are mirrored in `supabase/migrations/`; the full reproducible schema is `supabase/schema.sql`.
+The live project has the game tables, RLS policies, server room capacity/heartbeat RPCs, secure stash RPCs, private server Presence policies, and persistent chat. The online migrations are mirrored in `supabase/migrations/`; the full reproducible schema is `supabase/schema.sql`.
 
 ## Online features included
 
@@ -73,10 +73,10 @@ Then open `http://localhost:8000`.
 npm test
 ```
 
-See `SUPABASE_SETUP_RU.md` for the owner setup checklist and `CHANGELOG_v4.7.0.md` for the current release notes.
+See `SUPABASE_SETUP_RU.md` for the owner setup checklist and `CHANGELOG_v4.7.1.md` for the current release notes.
 
 
-## v4.7.0 online play flow
+## v4.7.0 online play flow (previous release)
 
 - Joining a server now routes directly into the character flow or the 2D game scene.
 - Players without a character are prompted to create one; after choosing a starter loadout they are automatically returned to the pending server and enter the Zone.
@@ -84,3 +84,13 @@ See `SUPABASE_SETUP_RU.md` for the owner setup checklist and `CHANGELOG_v4.7.0.m
 - Per-player character metadata and game state are backed up to `public.player_game_saves`, scoped to the authenticated owner and server with RLS. Cloud state is restored on a later join from another device.
 - Public Presence still shares only the display identity and current location/sub-location; other players remain visible while the local player remains hidden from their own scene.
 - The in-game inventory, quests, NPC state and dialogue remain private to each player. Server chat and existing server stash RPCs remain shared. This release does not yet implement shared NPC/quest world-state or synchronized player combat.
+
+
+## Server-specific player profiles (v4.7.1)
+
+- Every online character is bound to one server via `character.serverId`.
+- Cloud save rows are keyed by `(user_id, server_id)` and only the authenticated owner can read or update their own row.
+- Joining a server restores that server's own cloud character; if none exists, the player must create a fresh character and starter loadout for that server.
+- Offline characters are not silently copied to a new server. A one-time migration only binds a pre-v4.7.1 local character to the last server it was used on.
+- Save queries filter by both authenticated user ID and server ID; save writes reject characters scoped to another server.
+- Existing cloud saves were backfilled with their current server ID, preserving their character and game state.

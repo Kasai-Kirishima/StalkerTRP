@@ -2184,3 +2184,9 @@ html { zoom: var(--ui-scale, 1); }
 .online-setup-locked p{margin:6px 0 0;color:var(--muted,#aaa18f);line-height:1.5}
 .online-setup-locked code{color:#e0c18c}
 
+
+/* v4.7.1: make the current server-specific character profile visible in the lobby. */
+.online-profile-card{display:grid;gap:5px;margin:12px 0;padding:12px 14px;border:1px solid var(--line,#45513f);border-radius:12px;background:rgba(22,31,20,.72)}
+.online-profile-card>b{font-size:1.05rem;color:var(--text,#e6e7d9)}
+.online-profile-card>small{color:var(--muted,#aab19e)}
+.online-profile-card>p{margin:0;color:var(--muted,#aab19e);font-size:.86rem;line-height:1.4}

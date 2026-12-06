@@ -1,11 +1,11 @@
 {
   "name": "stalker-cordon-pda-prototype",
-  "version": "4.7.0",
+  "version": "4.7.1",
   "private": true,
   "type": "module",
-  "description": "STALKER Cordon 2D online RPG v4.7.0: playable online flow, persistent cloud characters, and co-located 2D players",
+  "description": "STALKER Cordon 2D online RPG v4.7.1: server-specific characters and isolated progress per multiplayer server",
   "scripts": {
-    "test": "node tests/startup-test.mjs && node tests/character-flow-test.mjs && node tests/online-test.mjs && node tests/smoke-test.mjs"
+    "test": "node tests/startup-test.mjs && node tests/character-flow-test.mjs && node tests/online-test.mjs && node tests/server-profile-test.mjs && node tests/smoke-test.mjs"
   },
   "engines": {
     "node": ">=18"

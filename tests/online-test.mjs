@@ -32,6 +32,7 @@ for (const required of [
   'Players read chat visible to their profile', 'alter publication supabase_realtime add table public.game_chat_messages'
 ]) assert.ok(sql.includes(required), `Supabase schema must include ${required}`);
 assert.match(sql, /enable row level security/i, 'all online tables must use RLS');
+assert.match(sql, /character_data->>'serverId' = server_id::text/i, 'cloud player save rows must carry the same server ID as their profile key');
 assert.doesNotMatch(sql, /sb_secret_[A-Za-z0-9]{12,}/i, 'the schema must not contain an actual secret-key value');
 assert.doesNotMatch(sql, /alter\s+table\s+realtime\.messages\s+enable\s+row\s+level\s+security/i, 'the project schema must not try to alter Supabase-owned realtime.messages');
 assert.match(sql, /No direct stash table access/, 'stash table access must stay denied outside the checked RPCs');
@@ -41,7 +42,8 @@ for (const migration of [
   '20261206154128_online_stash_deny_direct_access_and_fk_indexes.sql',
   '20261206185607_private_player_character_and_game_saves.sql',
   '20261206190023_sync_room_owner_name_from_character.sql',
-  '20261206190401_tighten_player_save_table_grants.sql'
+  '20261206190401_tighten_player_save_table_grants.sql',
+  '20261206195422_server_scoped_player_profiles.sql'
 ]) assert.ok(fs.existsSync(new URL(`../supabase/migrations/${migration}`, import.meta.url)), `deployed migration must be included: ${migration}`);
 
 const main = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
@@ -64,7 +66,7 @@ assert.ok(onlineMarkup.includes('АВТОПОДКЛЮЧЕНИЕ'), 'online scree
 const mainWithoutPlayerConfig = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
 assert.ok(!mainWithoutPlayerConfig.includes('state.settings.supabaseUrl='), "the player local save must not store project URLs");
 assert.ok(!mainWithoutPlayerConfig.includes('state.settings.supabaseAnonKey='), "the player local save must not store API keys");
-assert.match(mainWithoutPlayerConfig, /await joinGameServer\(server\)/, 'new server owner should join their server automatically');
+assert.match(mainWithoutPlayerConfig, /await enterOnlineServer\(server\)/, 'new server owner should enter the server-specific character flow automatically');
 const createFormHandler = mainWithoutPlayerConfig.match(/if \(event\.target\.id==='online-create-form'\)[\s\S]*?(?=\n  if \()/)?.[0] || '';
 assert.match(createFormHandler, /enterOnlineServer\(server\)/, 'the actual create form submission must enter the character-creation/game flow');
 assert.match(mainWithoutPlayerConfig, /startOnlineServerRefresh/, 'the lobby should refresh online room counts automatically');
@@ -75,11 +77,16 @@ assert.match(onlineModule, /rpc\('list_game_servers'\)/, 'the server list must i
 assert.match(onlineModule, /rpc\('leave_online_server'\)/, 'leaving must immediately release the room slot');
 assert.match(onlineModule, /export async function loadOnlineCharacterSave/, 'the server must restore a character save for the signed-in player');
 assert.match(onlineModule, /export async function saveOnlineCharacter/, 'the current character and game state must be backed up to Supabase');
+assert.match(onlineModule, /\.eq\('user_id', userData\.user\.id\)[\s\S]*\.eq\('server_id', String\(serverId\)\)/, 'profile lookup must be scoped to both authenticated player and selected server');
+assert.match(onlineModule, /character\.serverId/, 'saves must reject characters that belong to a different server');
 assert.match(mainWithoutPlayerConfig, /async function enterOnlineServer\(server\)/, 'joining a room must route the player into character creation or the game scene');
+assert.match(mainWithoutPlayerConfig, /findServerProfile\(state\.characters,server\.id/, 'server joins must locate a character profile scoped to that server');
+assert.match(mainWithoutPlayerConfig, /Для сервера .* нужен отдельный персонаж/, 'a server without a saved profile must prompt for a separate character');
+assert.match(mainWithoutPlayerConfig, /serverId:String\(state\.online\.pendingServer\.id\)/, 'new online characters must be bound to the pending server');
 assert.match(mainWithoutPlayerConfig, /state\.screen='game'/, 'joining with a prepared character must open the game, not strand the player in chat');
 assert.match(mainWithoutPlayerConfig, /state\.online\.pendingServer=server/, 'a player without a character must be routed through character creation before entering the server');
 assert.match(mainWithoutPlayerConfig, /const pendingServer=state\.online\?\.pendingServer/, 'finishing character creation/loadout must resume the pending server join');
-assert.match(mainWithoutPlayerConfig, /await joinGameServer\(pendingServer\)/, 'completing a starter loadout must join the room and enter the game');
+assert.match(mainWithoutPlayerConfig, /await joinGameServer\(pendingServer,character\)/, 'completing a starter loadout must join with the new profile bound to the pending server');
 assert.match(sql, /update public\.game_servers[\s\S]*set owner_name=v_clean_name[\s\S]*owner_id=auth\.uid\(\)/i, 'server list should show the actual character name after creation');
 const joinedMarkup = renderOnline({ online:{configured:true,connected:true,currentServer:{id:'room',name:'Комната'},players:[],chat:[],servers:[],status:'',error:''}, characters:[], activeCharacterId:null });
 assert.match(joinedMarkup,/online-start-game/,'joined lobby must expose an explicit action to create/select a character and enter the Zone');

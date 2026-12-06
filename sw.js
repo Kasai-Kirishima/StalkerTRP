@@ -1,9 +1,10 @@
-const CACHE_NAME = 'cordon-pda-v4700-online-character-cloud-save';
+const CACHE_NAME = 'cordon-pda-v4710-server-scoped-player-profiles';
 const APP_SHELL = [
   "./",
   "./index.html",
   "./styles.css",
   "./src/systems/online.js",
+  "./src/systems/server-profiles.js",
   "./src/config/online-config.js",
   "./supabase/schema.sql",
   "./src/systems/pda-navigation.js",

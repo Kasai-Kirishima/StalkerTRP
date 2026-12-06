@@ -315,10 +315,16 @@ export async function mutateOnlineStash(stashId, action, itemId = '', quantity =
 // Private per-player save. Other players never receive inventory, biography or quest state.
 export async function loadOnlineCharacterSave(serverId) {
   if (!client) throw new Error('Сначала подключись к Supabase.');
+  const { data:userData, error:userError } = await client.auth.getUser();
+  if (userError || !userData?.user?.id) throw new Error(mapSupabaseError(userError || 'Нет активной сессии', 'Не удалось определить владельца профиля'));
   const { data, error } = await client.from('player_game_saves')
     .select('character_id,character_data,game_state,updated_at')
+    .eq('user_id', userData.user.id)
     .eq('server_id', String(serverId)).maybeSingle();
-  if (error) throw new Error(mapSupabaseError(error, 'Не удалось загрузить персонажа из облака'));
+  if (error) throw new Error(mapSupabaseError(error, 'Не удалось загрузить профиль этого сервера'));
+  if (data && String(data.character_data?.serverId || serverId) !== String(serverId)) {
+    throw new Error('Облачный профиль привязан к другому серверу.');
+  }
   return data || null;
 }
 
@@ -330,12 +336,17 @@ export async function saveOnlineCharacter(serverId, character, gameState) {
   if (!character?.id || !character?.name || !gameState || typeof gameState !== 'object') {
     throw new Error('Сохранение персонажа неполное.');
   }
+  if (String(character.serverId || '') !== String(serverId)) {
+    throw new Error('Нельзя сохранить профиль персонажа на чужой сервер. Создай отдельный профиль для этого сервера.');
+  }
   const { data: userData, error: userError } = await client.auth.getUser();
   if (userError || !userData?.user?.id) {
     throw new Error(mapSupabaseError(userError || 'Нет сессии', 'Не удалось сохранить персонажа'));
   }
   const characterData = {
     id: String(character.id).slice(0,64),
+    serverId: String(serverId),
+    serverName: String(character.serverName || '').replace(/[<>]/g,'').slice(0,28),
     name: String(character.name).replace(/[<>]/g,'').slice(0,32),
     faction: String(character.faction || 'loner'),
     rank: String(character.rank || 'Новичок').slice(0,32),

@@ -13,6 +13,7 @@ import { toggleArtifactBelt, removeArtifactFromBelt, repairItemCondition, ensure
 import { togglePda } from './systems/pda-navigation.js';
 import { advanceNavigation, navigateTo, clearNavigationTarget } from './systems/navigation.js';
 import { connectConfiguredSupabase, isDefaultOnlineConfigured, createOnlineServer, refreshOnlineServers, joinOnlineServer, leaveOnlineServer, disconnectSupabase, updateOnlinePresence, sendOnlineChat, loadOnlineCharacterSave, saveOnlineCharacter } from './systems/online.js';
+import { findServerProfile } from './systems/server-profiles.js';
 
 const root = document.getElementById('app');
 let state = loadState();
@@ -106,11 +107,18 @@ function toast(message, kind='info') {
   toastTimer = setTimeout(()=>el.classList.remove('show'), 2800);
 }
 
-async function joinGameServer(server) {
-  let character=state.characters.find(entry=>entry.id===state.activeCharacterId) || state.characters[0] || null;
-  const cloudSave=await loadOnlineCharacterSave(server.id);
+function getLocalServerProfile(server) {
+  if (!server?.id) return null;
+  const profile=findServerProfile(state.characters,server.id,state.activeCharacterId,state.online?.lastServerId);
+  if (profile && !profile.serverId) profile.serverId=String(server.id); // one-time migration of the legacy profile on its last server
+  return profile;
+}
+
+async function joinGameServer(server, preferredCharacter=null, knownCloudSave=undefined) {
+  const cloudSave=knownCloudSave===undefined ? await loadOnlineCharacterSave(server.id) : knownCloudSave;
+  let character=preferredCharacter || getLocalServerProfile(server);
   if (cloudSave?.character_data && cloudSave?.game_state) {
-    const restored={...cloudSave.character_data,id:String(cloudSave.character_id),game:cloudSave.game_state};
+    const restored={...cloudSave.character_data,id:String(cloudSave.character_id),serverId:String(server.id),game:cloudSave.game_state};
     const existingIndex=state.characters.findIndex(entry=>entry.id===restored.id);
     if (existingIndex>=0) state.characters[existingIndex]=restored;
     else state.characters.push(restored);
@@ -119,9 +127,13 @@ async function joinGameServer(server) {
     state.game=restored.game;
     ensureEquipmentSlots(state.game);
   }
-  if (!character) throw new Error('Сначала создай персонажа — без него нельзя войти в Зону.');
+  if (!character || String(character.serverId||'')!==String(server.id)) {
+    throw new Error('На этом сервере ещё нет твоего профиля. Создай отдельного персонажа для этого сервера.');
+  }
   if (!character.game) throw new Error('Персонаж ещё не готов. Закончи выбор стартового снаряжения.');
   state.activeCharacterId=character.id;
+  character.serverId=String(server.id);
+  character.serverName=String(server.name||'Игровой сервер');
   state.game=character.game;
   const playerId=state.online.playerId || globalThis.crypto?.randomUUID?.() || `player-${Date.now()}-${Math.random().toString(36).slice(2,8)}`;
   const player={
@@ -160,11 +172,13 @@ async function joinGameServer(server) {
 async function enterOnlineServer(server) {
   if (!server) throw new Error('Сервер не выбран.');
   const cloudSave=await loadOnlineCharacterSave(server.id);
-  const localCharacter=state.characters.find(entry=>entry.id===state.activeCharacterId) || state.characters.find(entry=>entry.game) || null;
+  const localCharacter=getLocalServerProfile(server);
   if (!cloudSave && !localCharacter) {
     state.online.pendingServer=server;
+    state.pendingCharacter=null;
+    state.activeCharacterId=null;
     beginNewCharacter();
-    toast('Сначала создай персонажа. После выбора снаряжения он автоматически войдёт на сервер.','info');
+    toast(`Для сервера «${server.name}» нужен отдельный персонаж. Создай профиль и выбери снаряжение.`,'info');
     return false;
   }
   if (!cloudSave && localCharacter && !localCharacter.game) {
@@ -173,10 +187,10 @@ async function enterOnlineServer(server) {
     state.activeCharacterId=null;
     state.loadout={selected:{}};
     setScreen('loadout');
-    toast('Закончи стартовый комплект — затем войдёшь на сервер.','info');
+    toast('Закончи стартовый комплект этого серверного профиля — затем войдёшь на сервер.','info');
     return false;
   }
-  await joinGameServer(server);
+  await joinGameServer(server,localCharacter,cloudSave);
   state.online.pendingServer=null;
   state.ui.tab='location'; state.ui.pdaOpen=false; state.ui.modal=null;
   state.screen='game';
@@ -356,7 +370,8 @@ function characterFromDraft() {
     personality:d.personality, biography:d.biography, notes:d.notes,
     faction:faction.id, avatar:d.avatar || AVATAR_OPTIONS.find(look=>look.faction===faction.id&&look.group!=='npc')?.src || '', appearance:d.appearance || AVATAR_OPTIONS.find(look=>look.faction===faction.id&&look.group!=='npc')?.appearance || '', rank:faction.rank,
     spawnName:getLocation(faction.spawn)?.name || 'Кордон',
-    stats:{ kills:0, artifacts:0, questsDone:0, distance:0 }, createdAt:Date.now(), game:null
+    stats:{ kills:0, artifacts:0, questsDone:0, distance:0 }, createdAt:Date.now(), game:null,
+    ...(state.online?.pendingServer?.id ? {serverId:String(state.online.pendingServer.id)} : {})
   };
 }
 
@@ -383,6 +398,7 @@ async function finishLoadout() {
   }
   const character=state.pendingCharacter;
   if (!character) { toast('Сначала создай персонажа.','warning'); return; }
+  if (state.online?.pendingServer?.id) { character.serverId=String(state.online.pendingServer.id); character.serverName=String(state.online.pendingServer.name||'Игровой сервер'); }
   const moneyLeft=START_BUDGET-cost;
   const game=createGame(character,inventory,moneyLeft);
   const starterArmor=inventory.find(stack=>(getItem(stack.id)?.armor||0)>0);
@@ -426,7 +442,7 @@ async function finishLoadout() {
   if (pendingServer) {
     try {
       state.online.status=`Персонаж создан. Вхожу на «${pendingServer.name}»…`;
-      await joinGameServer(pendingServer);
+      await joinGameServer(pendingServer,character);
       state.online.pendingServer=null;
       state.screen='game'; state.ui.tab='location'; state.ui.pdaOpen=false;
       toast(`Персонаж ${character.name} создан. Ты вошёл на сервер «${pendingServer.name}».`,'success');
@@ -466,7 +482,7 @@ function selectCharacter(id) {
   state.screen='game';
   const pendingServer=state.online?.pendingServer;
   if (pendingServer) {
-    (async()=>{ try { await joinGameServer(pendingServer); state.online.pendingServer=null; state.screen='game'; persist(); render(); }
+    (async()=>{ try { await joinGameServer(pendingServer,char); state.online.pendingServer=null; state.screen='game'; persist(); render(); }
       catch(error){state.online.error=error?.message||'Не удалось войти на сервер.';state.screen='online';render();} })();
     return;
   }
@@ -1150,6 +1166,6 @@ setInterval(()=>{
   updateClockDisplays();
 },15000);
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=4700').catch(()=>{}));
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=4710').catch(()=>{}));
 }
 render();
