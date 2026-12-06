@@ -286,6 +286,54 @@ const PERSONAL_FACTION_BARTER = {
   military:['ammo545']
 };
 
+const NPC_HOME_AREAS = {
+  sidorovich:'bunker-basement', wolf:'village-fire', 'kostya-pudel':'farm-pudel-fire',
+  kefir:'atp-office', shnurok:'atp-garage', dzerzhinsky:'bridge-post',
+  kapterka:'south-storage', maslov:'village-basement',
+  'wounded-courier':'ravine-tunnel-pocket', 'cordon-scout':'farm-house'
+};
+
+function npcAreaOptions(locationId) {
+  return [null, ...EXPLORE_SPOTS
+    .filter(spot=>spot.locationId===locationId && ['search','campfire'].includes(spot.kind) && spot.id!=='atp-first-floor-prisoners')
+    .map(spot=>spot.id)];
+}
+
+function ensureNpcPositions(game) {
+  game.npcPositions ||= {};
+  const people=[...NPCS,...(game.randomTraders||[]),...(game.ambientNpcs||[]),...(game.squadMembers||[])];
+  for (const person of people) {
+    if (!person?.id || !person.location || person.captured) continue;
+    const squad=(game.squads||[]).find(entry=>entry.id===person.squadId);
+    const locationId=squad?.location||person.location;
+    const options=npcAreaOptions(locationId);
+    if (!options.length) continue;
+    const current=game.npcPositions[person.id];
+    if (current?.locationId===locationId && options.includes(current.areaId??null)) continue;
+    const authoredHome=NPC_HOME_AREAS[person.id] || person.areaId || null;
+    const initialArea=options.includes(authoredHome)?authoredHome:options[hashId(person.id)%options.length];
+    game.npcPositions[person.id]={
+      locationId, homeAreaId:initialArea, areaId:initialArea,
+      nextMoveAt:(Number(game.clock?.worldMinutes)||0)+18+(hashId(person.id)%29)
+    };
+  }
+  return game.npcPositions;
+}
+
+function simulateNpcSubLocationMovement(game) {
+  ensureNpcPositions(game);
+  const now=Number(game.clock?.worldMinutes)||0;
+  for (const [npcId,position] of Object.entries(game.npcPositions||{})) {
+    if (now < Number(position.nextMoveAt||0)) continue;
+    const options=npcAreaOptions(position.locationId);
+    if (options.length>1 && Math.random()<.72) {
+      const choices=options.filter(areaId=>(areaId??null)!==(position.areaId??null));
+      if (choices.length) position.areaId=choices[Math.floor(Math.random()*choices.length)];
+    }
+    position.nextMoveAt=now+22+Math.floor(Math.random()*39);
+  }
+}
+
 function hashId(value) {
   let hash=2166136261;
   for (const char of String(value||'')) hash=Math.imul(hash ^ char.charCodeAt(0),16777619);
@@ -541,6 +589,8 @@ export function createGame(character, starterInventory = [], money = 0) {
   };
   ensureMainStory(game);
   ensureConditionState(game);
+  ensureSquadMembers(game);
+  ensureNpcPositions(game);
   return game;
 }
 
@@ -598,6 +648,8 @@ function tickVitals(game, minutes) {
 
 export function simulateWorld(game) {
   ensureAmbientNpcs(game);
+  ensureSquadMembers(game);
+  simulateNpcSubLocationMovement(game);
   const due = game.clock.worldMinutes - game.lastSquadMove;
   if (due < 90) return;
   const cycles = Math.floor(due / 90);
@@ -621,6 +673,8 @@ export function simulateWorld(game) {
       if (options.length) trader.location=pick(options);
     }
   }
+  // If squads moved to another main location, reset their members into valid local sublocations.
+  ensureNpcPositions(game);
 }
 
 function ensureEmission(game) {
@@ -1053,11 +1107,15 @@ export function getAvailableStalkers(game, locationId=game.locationId) {
     return {...member,location:squad?.location||member.location};
   });
   const people=[...NPCS,...(game.randomTraders||[]),...(game.ambientNpcs||[]),...squadMembers];
+  ensureNpcPositions(game);
   const seen=new Set();
   const territory=getLocation(locationId)?.territory;
-  return people.filter(person=>{
+  return people.map(person=>{
+    const position=game.npcPositions?.[person.id];
+    return position ? {...person,location:position.locationId,areaId:position.areaId??null} : person;
+  }).filter(person=>{
     if (locationId!=null && person.location!==locationId) return false;
-    if (person.areaId && person.areaId!==game.currentAreaId) return false;
+    if (locationId!=null && (person.areaId??null)!==(game.currentAreaId??null)) return false;
     if (person.captured && game.currentAreaId!=='atp-first-floor-prisoners') return false;
     if (person.id==='wounded-courier' && game.mainStory?.stage!=='find-courier') return false;
     if (person.id==='cordon-scout' && game.mainStory?.stage!=='scout-farm') return false;
@@ -1075,11 +1133,12 @@ export function getStalkerById(game,npcId) {
   ensureSquadMembers(game);
   ensureAmbientNpcs(game);
   const member=game.squadMembers.find(entry=>entry.id===npcId);
-  if (member) {
-    const squad=(game.squads||[]).find(entry=>entry.id===member.squadId);
-    return {...member,location:squad?.location||member.location};
-  }
-  return NPCS.find(entry=>entry.id===npcId) || (game.randomTraders||[]).find(entry=>entry.id===npcId) || (game.ambientNpcs||[]).find(entry=>entry.id===npcId) || null;
+  const squad=member?(game.squads||[]).find(entry=>entry.id===member.squadId):null;
+  const person=member?{...member,location:squad?.location||member.location}:NPCS.find(entry=>entry.id===npcId) || (game.randomTraders||[]).find(entry=>entry.id===npcId) || (game.ambientNpcs||[]).find(entry=>entry.id===npcId) || null;
+  if (!person) return null;
+  ensureNpcPositions(game);
+  const position=game.npcPositions?.[npcId];
+  return position?{...person,location:position.locationId,areaId:position.areaId??null}:person;
 }
 
 function getDialogueNpc(game, npcId) {
@@ -1169,7 +1228,7 @@ export function talkToNpc(game, npcId) {
   const npc = getDialogueNpc(game,npcId);
   if (!npc) return { ok:false, message:'Собеседник не найден.' };
   if (npc.location !== game.locationId) return { ok:false, message:`${npc.name} сейчас не здесь. По последним сведениям он находится: ${getLocation(npc.location)?.name||'неизвестно'}.` };
-  if (npc.areaId && npc.areaId!==game.currentAreaId) return {ok:false,message:`${npc.name} находится внутри: ${npc.areaId==='village-basement'?'в подвале старого дома':'в другом помещении'}. Сначала доберись туда.`};
+  if ((npc.areaId??null)!==(game.currentAreaId??null)) { const area=getExploreSpots(npc.location).find(spot=>spot.id===npc.areaId); return {ok:false,message:`${npc.name} сейчас находится ${area?`в подлокации «${area.name}»`:'на открытой территории'}. Перейди туда, чтобы поговорить.`}; }
   game.dialogueNpcId = npcId;
   game.dialogueTopic = null;
   game.dialogueReply = '';
@@ -1243,7 +1302,7 @@ export function replyNpc(game, npcId, topic) {
 export function replyNpcFreeText(game,npcId,rawText) {
   const npc=getDialogueNpc(game,npcId);
   const text=String(rawText||'').toLowerCase().replaceAll('ё','е').replace(/[«»„“”"']/g,' ').replace(/[^а-яa-z0-9 -]/g,' ').replace(/\s+/g,' ').trim();
-  if (!npc || npc.location!==game.locationId) return {ok:false,message:'Собеседник сейчас не находится рядом.'};
+  if (!npc || npc.location!==game.locationId || (npc.areaId??null)!==(game.currentAreaId??null)) return {ok:false,message:'Собеседник сейчас не находится в этой подлокации.'};
   if (!text) return {ok:false,message:'Напиши, что хочешь сказать.'};
   const includes=(...roots)=>roots.some(root=>text.includes(root));
   let answer='';

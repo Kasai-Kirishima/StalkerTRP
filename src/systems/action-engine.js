@@ -3,6 +3,7 @@ import { addLog, describeLocation, searchLocation, talkToNpc, replyNpcFreeText, 
 import { playerAttack, beginEncounter, combatTextAction, getBestWeapon } from './combat.js';
 import { useItem, countItem, removeItem, addItem, getWeight } from './inventory.js';
 import { getItemCondition } from './equipment-condition.js';
+import { matchLocationTarget } from './dialogue-engine.js';
 import { containsReferencePronoun, getRememberedEntity, rememberEntity, grammaticalGender, genderedSubject, pronounInDative, tokenizeRussian, stemRussianWord } from './russian-language.js';
 
 const random = (items) => items[Math.floor(Math.random()*items.length)];
@@ -41,7 +42,7 @@ function findNamedEntity(game,text) {
   const people=getAvailableStalkers(game,null);
   const npc=people.find(person=>entityMentioned(text,person));
   if (npc) return {entity:npc,type:'npc'};
-  const location=LOCATIONS.find(place=>entityMentioned(text,place));
+  const location=matchLocationTarget(text) || LOCATIONS.find(place=>entityMentioned(text,place));
   if (location) return {entity:location,type:'location'};
   const creatureAliases=[
     {rx:/(слеп(ой|ого|ому|ым|ом) пес|собак(а|и|у|ой|е)|псевдособак)/,entity:{id:'blind-dog',name:'Слепой пёс',type:'blind-dog',gender:'m'},type:'creature'},
@@ -191,8 +192,14 @@ export function processPlayerAction(game, rawText) {
     return {message:`Ты осматриваешься рядом. Поблизости ${nearby.length} ${nearby.length===1?'человек':nearby.length<5?'человека':'человек'}. Выбери, к кому обратиться.`,action:'nearby-people'};
   }
   if (approachIntent && named?.type==='npc' && named.entity?.location===game.locationId) {
-    const person=getAvailableStalkers(game,game.locationId).find(entry=>entry.id===named.entity.id);
-    if (person) return {message:`Ты подходишь к ${person.name}.`,action:'dialogue',npcId:person.id};
+    const person=allPeople(game).find(entry=>entry.id===named.entity.id);
+    if (person) {
+      game.currentAreaId=person.areaId??null;
+      const area=EXPLORE_SPOTS.find(spot=>spot.id===game.currentAreaId&&spot.locationId===game.locationId);
+      game.currentDescription=area?.description||getLocation(game.locationId)?.desc||'';
+      const opened=talkToNpc(game,person.id);
+      return {message:opened.ok?`${person.name}: «${opened.npc?.greeting||person.greeting||'Слушаю тебя.'}»`:opened.message,action:opened.ok?'dialogue':null,npcId:person.id};
+    }
   }
 
   // Торговлю можно открыть прямо из общего поля действий: укажи NPC по имени
@@ -306,6 +313,7 @@ export function processPlayerAction(game, rawText) {
   }
 
   // Точечное исследование интерьеров и укрытий вместо случайного обыска всей локации.
+  const movementIntent=wordFamily(text,['идт','иди','пойд','подойд','подош','пош','отправ','добер','двин','направ','пробер','направл','переход','ходь']) || /(^| )(иду|идем|идём|иди|идти|пойду|пошел|пошла|двигаюсь|направляюсь|отправляюсь|перехожу)( |$)/.test(text) || /(перейти|перейди|перейдем|перейдешь|перешел|перешла|перешли)/.test(text);
   const exploreIntent=/(обыск|обыщ|изуч|исслед|осмотр|проверь|заглян|порыться|поищи|посмотр)/.test(text);
   const actionTokens=tokenizeRussian(text);
   const matchedSpot=EXPLORE_SPOTS.find(spot =>
@@ -317,6 +325,12 @@ export function processPlayerAction(game, rawText) {
       ));
     })
   );
+  const matchedArea=EXPLORE_SPOTS.find(spot => spot.locationId===game.locationId && spot.aliases?.some(alias=>wordFamily(text,[alias]))) || null;
+  if (matchedArea && movementIntent && !exploreIntent) {
+    game.currentAreaId=matchedArea.id;
+    if (game.player) game.player.scenePosition={x:12,y:0};
+    return {message:`Ты направился в подлокацию «${matchedArea.name}». Теперь ты находишься здесь.`};
+  }
   if (matchedSpot && (exploreIntent || /(дом|подвал|погреб|сарай|гараж|контор|кабинет|палатк|казарм|склад|ниша|вагончик|стеллаж)/.test(text))) {
     const result=startAreaSearch(game,matchedSpot.id);
     return {...result,action:result.ok&&result.options?'explore-find':null};
@@ -334,20 +348,40 @@ export function processPlayerAction(game, rawText) {
     return {message:result || describeLocation(game)};
   }
 
-  const movementIntent=wordFamily(text,['идт','иди','пойд','подойд','подош','пош','отправ','добер','двин','направ','пробер','направл','переход']) || /(перейти|перейди|перейдем|перейдешь|перешел|перешла|перешли)/.test(text);
   const mapIntent=has(text,/(?:открой|покажи|вызови|посмотреть|открыть)\s+(?:кпк\s*)?карту|(?:открой|покажи)\s+кпк.*карт/);
   const approachNpc=named?.type==='npc'?named.entity:getNpcFromReference(game,reference);
-  if (approachNpc && wordFamily(text,['подойд','подош','иди','пойд','обрат','поговор','спрос','попрос','найд','встрет','позов'])) {
-    const result=talkToNpc(game,approachNpc.id);
-    return {message:result.ok?`${approachNpc.name}: «${approachNpc.greeting}»`:result.message,action:result.ok?'dialogue':null,npcId:approachNpc.id};
+  const npcTalkIntent=/(поговор|побесед|заговор|спрос|поздоров|оклик|общаться|пообщаться|подойди|подойти|подойду|подошел|подошёл)/.test(text);
+  if (movementIntent && /(^| )(туда|дальше|к цели|по маршруту)( |$)/.test(text) && game.player?.navigationTargetId) {
+    return {message:'Продолжаю отмеченный маршрут.',action:'navigate-continue'};
+  }
+  const npcMoveIntent=!!approachNpc && (movementIntent || npcTalkIntent || /(найти|встретить|подойти|подойду|доехать|добраться|иди к|иду к)/.test(text));
+  if (npcMoveIntent) {
+    if (approachNpc.location!==game.locationId) {
+      if (game.player?.faction==='bandit' && ['rookie-village','sidorovich-bunker'].includes(approachNpc.location)) return {message:'Деревня новичков закрыта для твоей группировки. Маршрут к этому персонажу недоступен.'};
+      return {message:`Отмечаю маршрут к ${approachNpc.name}. Буду вести по одному участку за раз.`,action:'navigate-npc',targetLocationId:approachNpc.location,npcId:approachNpc.id,talkAfterArrival:npcTalkIntent};
+    }
+    game.currentAreaId=approachNpc.areaId??null;
+    if (npcTalkIntent) {
+      const result=talkToNpc(game,approachNpc.id);
+      return {message:result.ok?`${approachNpc.name}: «${result.greeting||approachNpc.greeting||'Слушаю тебя.'}»`:result.message,action:result.ok?'dialogue':null,npcId:approachNpc.id};
+    }
+    return {message:`Ты вышел к персонажу «${approachNpc.name}». Он находится в подлокации: ${approachNpc.areaId||'основная площадка'}.`};
   }
   const targetLocation=named?.type==='location'?named.entity:reference?.type==='location'?getLocation(reference.id):null;
+  if (targetLocation && movementIntent && targetLocation.id===game.locationId) return {message:`Ты уже находишься в районе «${targetLocation.name}». Выбери точку внутри локации или назови другое место.`};
   if (targetLocation && movementIntent && targetLocation.id!==game.locationId) {
-    if (game.player?.faction==='bandit' && ['rookie-village','sidorovich-bunker'].includes(targetLocation.id)) return {message:'Деревня новичков закрыта для твоей группировки. На единой карте путь туда физически перекрыт местной охраной.'};
-    return {message:`Отметил «${targetLocation.name}» как цель. Перехода или телепортации нет: иди туда пешком по общей карте с помощью WASD, а метка цели появится на мини-карте.`,action:'navigate',targetLocationId:targetLocation.id};
+    if (game.player?.faction==='bandit' && ['rookie-village','sidorovich-bunker'].includes(targetLocation.id)) return {message:'Деревня новичков закрыта для твоей группировки. Маршрут туда недоступен.'};
+    return {message:`Отмечаю «${targetLocation.name}» как цель. Начинаю путь по маршруту — по одному участку за раз.`,action:'navigate',targetLocationId:targetLocation.id};
   }
-  if (mapIntent || (!targetLocation && movementIntent && /^(?:иду|пойду|пошел|пошла|двигаюсь|направляюсь|отправляюсь|перехожу)\b/.test(text)) || has(text,/(куда идти|куда направ|к соседн)/)) {
-    return { message:'Кордон — единая непрерывная карта. Открой КПК, выбери ориентир и двигайся к нему пешком; экранов перехода между районами нет.', action:'map' };
+  if (!targetLocation && movementIntent && /(^| )(туда|дальше|к цели|по маршруту)( |$)/.test(text)) {
+    return game.player?.navigationTargetId
+      ? {message:'Продолжаю пеший маршрут.',action:'navigate-continue'}
+      : {message:'Сначала выбери точку назначения на карте КПК или напиши, куда направляешься. Например: «иду на АТП».',action:'map'};
+  }
+  if (mapIntent || (!targetLocation && movementIntent && /^(?:иду|пойду|пошел|пошла|двигаюсь|направляюсь|отправляюсь|перехожу)( |$)/.test(text)) || has(text,/(куда идти|куда направ|к соседн)/)) {
+    return game.player?.navigationTargetId
+      ? {message:'Маршрут уже отмечен. Продолжаю путь.',action:'navigate-continue'}
+      : {message:'Открой КПК, выбери точку на карте и нажми «Начать путь». Либо напиши название места, например: «иду на ферму».',action:mapIntent?'map':'map'};
   }
   if (wordFamily(text,['инвентар','рюкзак','снаряж','вещ']) || has(text,/(что у меня с собой|мои вещи)/)) return { message:'Открываю инвентарь.', action:'inventory' };
   if (wordFamily(text,['задан','квест','поруч','работ']) && !/(работать|поработ)/.test(text)) return { message:'Открываю список заданий.', action:'quests' };

@@ -1,6 +1,6 @@
 import { loadState, saveState, createInitialState, exportSave, importSave } from './core/storage.js';
 import { ASSETS, FACTIONS, START_BUDGET, MAX_CARRY_KG, NPCS, ITEMS, LOCATIONS, AVATAR_OPTIONS, STARTER_LOADOUT_BY_FACTION } from './data/catalog.js';
-import { renderMenu, renderAccount, renderCharacters, renderCreate, renderLoadout, renderGame, renderGameSettings, renderModal, esc } from './ui/views.js';
+import { renderMenu, renderAccount, renderCharacters, renderCreate, renderLoadout, renderGame, renderGameSettings, renderOnline, renderModal, esc } from './ui/views.js';
 import { canFitLoadout, getInventoryCost, getLoadoutWeight, addItem, getItem, getWeight, countItem, removeItem, useItem, transferItem, dropItemToWorld, pickupDroppedItem } from './systems/inventory.js';
 import { createGame, addLog, describeLocation, searchLocation, talkToNpc, replyNpc, sleep, deactivateAnomaly, startArtifactHunt, chooseArtifactSector, progressQuest, updateWeather, advanceGame, getLocation, scoutLocation, acceptSidorovichJob, turnInSidorovichJob, acceptWolfDogQuest, turnInWolfDogQuest, acceptWorldQuest, startAreaSearch, claimAreaFind, breakContainer, replyNpcFreeText, takeShelter, leaveShelter, sitAtCampfire, getExploreSpots, getActiveLootItems, openStorage, turnInPudelQuest, turnInSecretAnomalyQuest, claimAtpRescueReward, beginAtpRescue, generateStalkerName, acceptPersonalQuest, turnInPersonalQuest } from './systems/world.js';
 import { playerAttack, defend, flee, beginWolfDogPack, reloadWeapon, aimWeapon, dodge, throwGrenade, throwBoltInCombat, useItemInCombat, selectWeapon } from './systems/combat.js';
@@ -10,16 +10,24 @@ import { getGameDateTime } from './systems/game-clock.js';
 import { createSoundEngine } from './systems/sound.js';
 import { mainStoryAction } from './systems/main-story.js';
 import { toggleArtifactBelt, removeArtifactFromBelt, repairItemCondition, ensureConditionState } from './systems/equipment-condition.js';
+import { moveScenePlayer, ensureScenePosition } from './systems/movement.js';
+import { togglePda } from './systems/pda-navigation.js';
+import { advanceNavigation, navigateTo, clearNavigationTarget } from './systems/navigation.js';
+import { connectSupabase, createOnlineServer, refreshOnlineServers, joinOnlineServer, leaveOnlineServer, updateOnlinePresence, sendOnlineChat } from './systems/online.js';
 
 const root = document.getElementById('app');
 let state = loadState();
 state.screen = 'menu';
 state.settings.weaponHudSide ||= 'right';
+state.online = { connected:false, status:'', error:'', servers:[], players:[], chat:[], currentServer:null, playerId:state.online?.playerId||'', chatScope:state.online?.chatScope||'global' };
 delete state.settings.controlScheme;
 delete state.settings.npcAiEndpoint;
 state.ui = { ...(state.ui||{}), tab:'location', pdaOpen:false, modal:null, notification:'', tradeNpcId:null, mapLocationId:null, encyclopediaCategory:state.ui?.encyclopediaCategory||'locations', helpTopic:state.ui?.helpTopic||'basics' };
 let previousScreen = 'menu';
 let toastTimer = null;
+let movementTimer = null;
+let movementVector = { x: 0, y: 0 };
+let movementSaveCounter = 0;
 const soundEngine = createSoundEngine(() => state.settings || {});
 
 function persist() {
@@ -39,6 +47,14 @@ function persist() {
     }
   }
   saveState(state);
+  if (state.online?.currentServer) {
+    const character=state.characters.find(entry=>entry.id===state.activeCharacterId);
+    updateOnlinePresence({
+      player_name:character?.name||'Гость', character_name:character?.name||'Гость',
+      faction:state.game?.player?.faction||character?.faction||'loner',
+      location_id:state.game?.locationId||null, current_area_id:state.game?.currentAreaId||null
+    });
+  }
 }
 
 function toast(message, kind='info') {
@@ -108,6 +124,7 @@ function render() {
     case 'create': html = renderCreate(state); break;
     case 'loadout': html = renderLoadout(state); break;
     case 'settings': html = renderGameSettings(state); break;
+    case 'online': html = renderOnline(state); break;
     case 'game': html = renderGame(state); break;
     default: html = renderMenu(state);
   }
@@ -320,13 +337,126 @@ function applyActionResult(result) {
   else if (result.action==='trade') { state.ui.tradeNpcId=result.npcId; state.ui.modal='trade-panel'; state.ui.pdaOpen=false; }
   else if (result.action==='explore-find') state.ui.modal='explore-find';
   else if (result.action==='combat') state.ui.tab='location';
-  else if (result.action==='navigate') { state.game.player.navigationTargetId=result.targetLocationId||null; state.ui.pdaOpen=false; state.ui.tab='location'; }
-  if (result.message) toast(result.message, result.encounter?'warning':'info');
+  else if (['navigate','navigate-npc','navigate-continue'].includes(result.action)) {
+    let step;
+    if (result.action==='navigate-continue') step=advanceNavigation(state.game);
+    else step=navigateTo(state.game,result.targetLocationId,{npcId:result.npcId||null,talkAfterArrival:!!result.talkAfterArrival});
+    result.message=[result.message,step.message].filter(Boolean).join(' ');
+    if (step.npcId) {
+      const opened=talkToNpc(state.game,step.npcId);
+      result.action=opened.ok?'dialogue':null;
+      result.npcId=step.npcId;
+      result.message += opened.ok ? ` ${opened.greeting||''}` : '';
+    } else if (step.encounter) {
+      result.action='combat'; state.ui.pdaOpen=false; state.ui.tab='location';
+    } else if (result.action!=='navigate-continue') {
+      state.ui.pdaOpen=false; state.ui.tab='location';
+    }
+  }
+  if (result.message) {
+    const message=String(result.message).trim();
+    if (state.game && message) {
+      state.game.gmLastMessage=message;
+      state.game.gmLastMessageAt=new Date().toISOString();
+      state.game.gmMessages ||= [];
+      if (state.game.gmMessages[0]?.text!==message) state.game.gmMessages.unshift({text:message,at:state.game.gmLastMessageAt});
+      state.game.gmMessages=state.game.gmMessages.slice(0,40);
+      if (state.game.log?.[0]?.text===message) state.game.log[0].type='gm';
+      else addGameLog(message,'gm');
+    }
+    toast(message, result.encounter?'warning':'info');
+  }
   persist();
   render();
 }
 
+function movementAllowed() {
+  return state.screen === 'game' && !!state.game && state.ui.tab === 'location' &&
+    !state.ui.pdaOpen && !state.ui.modal && !state.game.dialogueNpcId && !state.game.activeEncounter;
+}
+
+function refreshMovementVector() {
+  if (movementTimer) return;
+  movementTimer = setInterval(() => {
+    if (!movementAllowed() || (!movementVector.x && !movementVector.y)) { stopMovement(); return; }
+    const result = moveScenePlayer(state.game, movementVector.x, movementVector.y);
+    if (!result.ok) return;
+    const actor = document.querySelector('.scene-player-actor');
+    if (actor) { actor.style.left = `${result.x}%`; actor.style.bottom = `${result.y}%`; }
+    movementSaveCounter++;
+    if (movementSaveCounter >= 8) { movementSaveCounter = 0; persist(); }
+  }, 90);
+}
+
+function stopMovement() {
+  if (movementTimer) clearInterval(movementTimer);
+  movementTimer = null;
+  movementVector = { x: 0, y: 0 };
+  if (state.game) persist();
+}
+
+const movementKeyMap = {
+  KeyW:[0,1], ArrowUp:[0,1], KeyS:[0,-1], ArrowDown:[0,-1],
+  KeyA:[-1,0], ArrowLeft:[-1,0], KeyD:[1,0], ArrowRight:[1,0]
+};
+const heldMovementKeys = new Set();
+function updateKeyboardMovement() {
+  let x=0, y=0;
+  for (const code of heldMovementKeys) { const vector=movementKeyMap[code]; if (vector) { x+=vector[0]; y+=vector[1]; } }
+  movementVector={x:Math.sign(x),y:Math.sign(y)};
+  if (movementVector.x || movementVector.y) refreshMovementVector();
+  else stopMovement();
+}
+window.addEventListener('keydown', event => {
+  const vector=movementKeyMap[event.code];
+  if (!vector || !movementAllowed()) return;
+  const target=event.target;
+  if (target?.matches?.('input,textarea,select,[contenteditable="true"]')) return;
+  event.preventDefault();
+  heldMovementKeys.add(event.code);
+  updateKeyboardMovement();
+});
+window.addEventListener('keyup', event => {
+  if (!movementKeyMap[event.code]) return;
+  heldMovementKeys.delete(event.code);
+  updateKeyboardMovement();
+});
+window.addEventListener('blur', () => { heldMovementKeys.clear(); stopMovement(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { heldMovementKeys.clear(); stopMovement(); } });
+
+root.addEventListener('pointerdown', event => {
+  const control=event.target.closest('[data-move-x], [data-move-y]');
+  if (!control || !movementAllowed()) return;
+  const x=Number(control.dataset.moveX)||0, y=Number(control.dataset.moveY)||0;
+  movementVector={x,y};
+  control.dataset.moveConsumed='1';
+  moveScenePlayer(state.game,x,y);
+  const actor=document.querySelector('.scene-player-actor');
+  const position=ensureScenePosition(state.game);
+  if(actor){actor.style.left=`${position.x}%`;actor.style.bottom=`${position.y}%`;}
+  refreshMovementVector();
+  event.preventDefault();
+});
+const endPointerMovement = event => {
+  if (event?.target?.closest?.('[data-move-x], [data-move-y]')) {
+    event.target.closest('[data-move-x], [data-move-y]').dataset.moveConsumed='0';
+  }
+  if (!heldMovementKeys.size) stopMovement(); else updateKeyboardMovement();
+};
+window.addEventListener('pointerup', endPointerMovement);
+window.addEventListener('pointercancel', endPointerMovement);
+
 root.addEventListener('click', (event) => {
+  const moveCandidate=event.target.closest('[data-move-x], [data-move-y]');
+  const moveControl=moveCandidate && moveCandidate.dataset && ('moveX' in moveCandidate.dataset || 'moveY' in moveCandidate.dataset) ? moveCandidate : null;
+  if (moveControl) {
+    if (moveControl.dataset.moveConsumed==='1') { moveControl.dataset.moveConsumed='0'; return; }
+    if (!movementAllowed()) return;
+    const result=moveScenePlayer(state.game,Number(moveControl.dataset.moveX)||0,Number(moveControl.dataset.moveY)||0);
+    const actor=document.querySelector('.scene-player-actor');
+    if(actor&&result.ok){actor.style.left=`${result.x}%`;actor.style.bottom=`${result.y}%`;persist();}
+    return;
+  }
   const button=event.target.closest('[data-action]');
   if (!button || button.disabled) return;
   soundEngine.play('ui');
@@ -334,6 +464,59 @@ root.addEventListener('click', (event) => {
   const id=button.dataset.id;
   const tab=button.dataset.tab;
 
+  if (action==='online-open') { previousScreen=state.screen; state.screen='online'; state.ui.modal=null; render(); return; }
+  if (action==='online-back') { state.screen=previousScreen==='online'?'menu':(previousScreen||'menu'); render(); persist(); return; }
+  if (action==='online-connect') {
+    const url=document.getElementById('supabase-url')?.value?.trim()||'';
+    const key=document.getElementById('supabase-anon-key')?.value?.trim()||'';
+    state.online.error=''; state.online.status='Подключение к Supabase…'; render();
+    (async()=>{ try {
+      await leaveOnlineServer();
+      const servers=await connectSupabase(url,key);
+      state.settings.supabaseUrl=url; state.settings.supabaseAnonKey=key;
+      state.online.connected=true; state.online.currentServer=null; state.online.players=[];
+      state.online.servers=servers; state.online.status=`Подключено. Найдено серверов: ${servers.length}.`; state.online.error='';
+    } catch(error) { state.online.connected=false; state.online.error=error?.message||'Не удалось подключиться к Supabase.'; state.online.status=''; }
+      persist(); render();
+    })(); return;
+  }
+  if (action==='online-create') {
+    const name=document.getElementById('online-server-name')?.value||'';
+    const region=document.getElementById('online-server-region')?.value||'EU';
+    (async()=>{ try {
+      state.online.error=''; state.online.status='Создаю сервер…'; render();
+      const character=state.characters.find(entry=>entry.id===state.activeCharacterId);
+      const server=await createOnlineServer({name,region,ownerName:character?.name||'Сталкер'});
+      state.online.servers=await refreshOnlineServers(); state.online.status=`Сервер «${server.name}» создан.`;
+      state.online.error='';
+    } catch(error) { state.online.error=error?.message||'Не удалось создать сервер.'; state.online.status=''; }
+      render(); persist();
+    })(); return;
+  }
+  if (action==='online-join') {
+    const server=state.online.servers.find(entry=>entry.id===id);
+    if (!server) { state.online.error='Сервер не найден в списке.'; return render(); }
+    (async()=>{ try {
+      state.online.error=''; state.online.status=`Подключение к «${server.name}»…`; render();
+      const character=state.characters.find(entry=>entry.id===state.activeCharacterId) || state.characters[0] || null;
+      const playerId=state.online.playerId || globalThis.crypto?.randomUUID?.() || `player-${Date.now()}-${Math.random().toString(36).slice(2,8)}`;
+      const player={player_id:playerId,player_name:character?.name||'Гость',character_name:character?.name||'Гость',faction:character?.faction||'loner',location_id:state.game?.locationId||character?.game?.locationId||null,current_area_id:state.game?.currentAreaId||character?.game?.currentAreaId||null};
+      const joined=await joinOnlineServer(server.id,player,{
+        onPlayersChanged:players=>{state.online.players=players;if(state.screen==='online'||state.screen==='game')render();},
+        onChatMessage:message=>{state.online.chat=[...(state.online.chat||[]).filter(entry=>!(entry.player_id===message.player_id&&entry.sent_at===message.sent_at)),message].slice(-120);if(state.screen==='online'||(state.screen==='game'&&(state.ui.pdaOpen||state.ui.tab==='location')))render();}
+      });
+      state.online.playerId=joined.playerId; state.online.currentServer=server;
+      state.online.players=joined.players; state.online.connected=true; state.online.status=`Ты на сервере «${server.name}».`; state.online.error='';
+      persist(); render();
+    } catch(error) { state.online.error=error?.message||'Не удалось войти на сервер.'; state.online.status=''; render(); }
+    })(); return;
+  }
+  if (action==='online-leave') {
+    (async()=>{await leaveOnlineServer();state.online.currentServer=null;state.online.players=[];state.online.status='Ты покинул сервер.';render();persist();})(); return;
+  }
+  if (action==='online-disconnect') {
+    (async()=>{await leaveOnlineServer();state.online.currentServer=null;state.online.players=[];state.online.connected=false;state.online.servers=[];state.online.status='Отключено от Supabase.';render();persist();})(); return;
+  }
   if (action==='play') return setScreen('characters');
   if (action==='account') return setScreen('account');
   if (action==='settings') { previousScreen=state.screen; return setScreen('settings'); }
@@ -344,7 +527,7 @@ root.addEventListener('click', (event) => {
   if (action==='back-create') return setScreen('create');
   if (action==='back-characters') return setScreen('characters');
   if (action==='exit') { state.ui.modal='exit'; return render(); }
-  if (action==='close-modal') { const previous=state.ui.modalReturn||null; state.ui.modal=state.ui.modal==='item-details'?'inventory-panel':previous; state.ui.modalReturn=null; state.ui.exploreSpotId=null; return render(); }
+  if (action==='close-modal') { const previous=state.ui.modalReturn||null; const closing=state.ui.modal; state.ui.modal=state.ui.modal==='item-details'?'inventory-panel':previous; state.ui.modalReturn=null; state.ui.exploreSpotId=null; if(!state.ui.pdaOpen && !state.ui.modal && (closing==='inventory-panel'||closing==='repair-panel'||closing==='trade-panel'||closing==='item-details')) state.ui.tab='location'; persist(); return render(); }
   if (action==='story-note-close') { state.ui.modal=null; persist(); return render(); }
   if (action==='close-dialogue') { state.game.dialogueNpcId=null; persist(); return render(); }
   if (action==='unequip-weapon') {
@@ -400,7 +583,7 @@ root.addEventListener('click', (event) => {
     persist(); render(); return;
   }
   if (action==='finish-loadout') return finishLoadout();
-  if (action==='pda-toggle') { if(!state.ui.pdaOpen && state.game.activeEncounter){toast('Во время боя КПК недоступен. Сначала выберись из схватки.','warning');return;} state.ui.pdaOpen=!state.ui.pdaOpen; if(state.ui.pdaOpen && !['map','stats','player','messages','quests','contacts','encyclopedia','help'].includes(state.ui.tab)) state.ui.tab='map'; persist(); return render(); }
+  if (action==='pda-toggle') { const result=togglePda(state.ui,state.game); if(!result.ok){toast(result.reason,'warning');return;} persist(); return render(); }
   if (action==='inventory-open') { ensureEquipmentSlots(state.game); state.ui.modal='inventory-panel'; state.ui.pdaOpen=false; persist(); return render(); }
   if (action==='item-details') { state.ui.itemDetailsId=id; state.ui.modal='item-details'; state.ui.modalReturn='inventory-panel'; return render(); }
   if (action==='artifact-belt-toggle') { const result=toggleArtifactBelt(state.game,id); persist(); render(); toast(result.message,result.ok?'success':'warning'); return; }
@@ -626,8 +809,19 @@ root.addEventListener('click', (event) => {
   if (action==='map-modal-travel') {
     const destination=LOCATIONS.find(place=>place.id===state.ui.mapLocationId);
     if(!destination){toast('Не удалось найти отмеченную точку.','warning');return;}
-    state.game.player.navigationTargetId=destination.id;state.ui.modal=null;state.ui.pdaOpen=false;state.ui.tab='location';
-    persist();render();toast(`Пеший маршрут отмечен: «${destination.name}».`,'success');return;
+    const step=navigateTo(state.game,destination.id);
+    state.ui.modal=null;
+    if(step.encounter){state.ui.pdaOpen=false;state.ui.tab='location';}
+    persist();render();toast(step.message,step.ok?'success':'warning');return;
+  }
+  if (action==='map-navigation-continue') {
+    const step=advanceNavigation(state.game);
+    if(step.npcId){const opened=talkToNpc(state.game,step.npcId);state.game.dialogueNpcId=opened.ok?step.npcId:null;}
+    if(step.encounter){state.ui.pdaOpen=false;state.ui.tab='location';}
+    persist();render();toast(step.message,step.ok?'success':'warning');return;
+  }
+  if (action==='map-navigation-cancel') {
+    clearNavigationTarget(state.game);persist();render();toast('Маршрут снят.');return;
   }
   if (action==='trade-open') { state.ui.tradeNpcId=id; state.ui.pdaOpen=false; state.ui.modal='trade-panel'; persist(); return render(); }
   if (action==='trade-back') { state.ui.tradeNpcId=null; state.ui.modal='trade-panel'; persist(); return render(); }
@@ -658,6 +852,7 @@ root.addEventListener('input', (event) => {
 });
 
 root.addEventListener('change', async (event) => {
+  if (event.target.matches('[data-online-chat-scope]')) { state.online.chatScope=event.target.value==='faction'?'faction':'global'; persist(); render(); return; }
   if (event.target.name==='faction') { state.draft.faction=event.target.value; persist(); render(); return; }
   const field=event.target.dataset.field;
   if (field) {
@@ -786,6 +981,31 @@ root.addEventListener('submit', (event) => {
     character.notes=String(form.get('notes')||'');
     persist(); render(); toast('Личное дело обновлено.');
   }
+  if (event.target.id==='online-create-form') {
+    event.preventDefault();
+    const name=event.target.querySelector('#online-server-name')?.value||'';
+    const region=event.target.querySelector('#online-server-region')?.value||'EU';
+    (async()=>{ try {
+      state.online.error=''; state.online.status='Создаю сервер…'; render();
+      const character=state.characters.find(entry=>entry.id===state.activeCharacterId);
+      const server=await createOnlineServer({name,region,ownerName:character?.name||'Сталкер'});
+      state.online.servers=await refreshOnlineServers(); state.online.status=`Сервер «${server.name}» создан.`;
+      state.online.error='';
+    } catch(error) { state.online.error=error?.message||'Не удалось создать сервер.'; state.online.status=''; }
+      render(); persist();
+    })();
+  }
+  if (['online-chat-form','scene-chat-form','pda-radio-chat-form'].includes(event.target.id)) {
+    event.preventDefault();
+    const formId=event.target.id;
+    const input=event.target.querySelector('#online-chat-input, #scene-chat-input, #online-pda-chat-input');
+    const value=input?.value?.trim();
+    if (value) {
+      const character=state.characters.find(entry=>entry.id===state.activeCharacterId);
+      const scope=formId==='scene-chat-form'?'location':formId==='online-chat-form'?(event.target.querySelector('[data-online-chat-scope]')?.value||'global'):(state.online.chatScope||'global');
+      sendOnlineChat(value,character?.name||'Сталкер',scope).then(()=>{if(input)input.value='';}).catch(error=>{state.online.error=error?.message||'Ошибка отправки сообщения.';toast(state.online.error,'warning');if(state.screen==='online'||state.ui.pdaOpen)render();});
+    }
+  }
   if (event.target.id==='action-form') {
     event.preventDefault();
     const input=event.target.querySelector('#player-action');
@@ -822,6 +1042,6 @@ setInterval(()=>{
   updateClockDisplays();
 },15000);
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=4300').catch(()=>{}));
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=4510').catch(()=>{}));
 }
 render();

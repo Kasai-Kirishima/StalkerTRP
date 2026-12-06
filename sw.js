@@ -1,8 +1,12 @@
-const CACHE_NAME = 'cordon-pda-v4300-2d-restoration';
+const CACHE_NAME = 'cordon-pda-v4510-text-pda-navigation';
 const APP_SHELL = [
   "./",
   "./index.html",
   "./styles.css",
+  "./src/systems/online.js",
+  "./src/systems/movement.js",
+  "./src/systems/pda-navigation.js",
+  "./src/systems/navigation.js",
   "./manifest.webmanifest",
   "./assets/icons/radioactive.svg",
   "./assets/images/armor/berilicon.webp",

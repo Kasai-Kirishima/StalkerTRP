@@ -4,6 +4,7 @@ import { getGameDateTime, formatElapsed } from '../systems/game-clock.js';
 import { getLocation, getAvailableTraders, getAvailableStalkers, getStalkerById, getSidorovichJobState, getTravelMinutes, getExploreSpots, getTradeBuyPrice } from '../systems/world.js';
 import { getMainStoryQuest } from '../systems/main-story.js';
 import { getItemCondition, getRepairCost } from '../systems/equipment-condition.js';
+import { findRoute } from '../systems/dialogue-engine.js';
 
 export const esc = (value='') => String(value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const money = (value) => `${Number(value || 0).toLocaleString('ru-RU')} Купонов`;
@@ -59,13 +60,31 @@ export function renderMenu(state) {
       <p class="menu-subtitle">Твоя история начинается с первого шага за периметр.</p>
       <div class="menu-buttons">
         ${btn('▶ Играть','play','menu-button primary')}
+        ${btn('🌐 Онлайн / серверы','online-open','menu-button')}
         ${btn('▣ Аккаунт','account','menu-button')}
         ${btn('⚙ Настройки','settings','menu-button')}
         ${btn('Выход','exit','menu-button subtle')}
       </div>
-      <div class="menu-bottom"><span>ВЕРСИЯ 4.3.0</span><span>СОХРАНЕНИЯ ХРАНЯТСЯ НА ЭТОМ УСТРОЙСТВЕ</span></div>
+      <div class="menu-bottom"><span>ВЕРСИЯ 4.5.1</span><span>СОХРАНЕНИЯ ХРАНЯТСЯ НА ЭТОМ УСТРОЙСТВЕ</span></div>
     </div>
     <div class="menu-stamp">ZONE<br>WARNING</div>
+  </section>`;
+}
+
+export function renderOnline(state) {
+  const online=state.online||{};
+  const connected=!!online.connected;
+  const joined=!!online.currentServer;
+  const servers=online.servers||[];
+  const players=online.players||[];
+  const chat=online.chat||[];
+  const status=online.error?`<div class="online-status error">${esc(online.error)}</div>`:online.status?`<div class="online-status">${esc(online.status)}</div>`:'';
+  const serverCards=servers.length?servers.map(server=>`<article class="online-server-card"><div><b>${esc(server.name)}</b><small>${esc(server.region)} · до ${Number(server.maxPlayers)||16} игроков · создал ${esc(server.ownerName||'Сталкер')}</small></div><span class="online-server-status">${joined&&online.currentServer.id===server.id?'ПОДКЛЮЧЁН':'СЕРВЕР'}</span>${btn(joined&&online.currentServer.id===server.id?'Вы подключены':'Войти','online-join','button small primary',`data-id="${esc(server.id)}" ${joined?'disabled':''}`)}</article>`).join(''):'<div class="empty-state">Пока нет серверов. Создай первый сервер для своей компании.</div>';
+  return `<section class="screen-wrap online-screen"><header class="screen-heading"><div><div class="eyebrow">ZONE LINK · СЕТЕВАЯ ИГРА</div><h2>Онлайн-серверы</h2><p>Комнаты Supabase Realtime. Игроки в одном сервере видят друг друга в общей локации и могут переписываться в серверном чате.</p></div>${btn('← Назад','online-back','button ghost')}</header>
+    <section class="panel online-connection"><div class="panel-title"><h3>Подключение Supabase</h3><span class="online-indicator ${connected?'online':'offline'}">${connected?'ПОДКЛЮЧЕНО':'НЕ ПОДКЛЮЧЕНО'}</span></div><p class="muted">Нужны URL проекта и публичный anon / publishable key. Не вставляй service_role key или пароль базы данных.</p><div class="online-connection-fields"><label class="field">URL проекта<input id="supabase-url" type="url" placeholder="https://xxxx.supabase.co" value="${esc(state.settings?.supabaseUrl||'')}"></label><label class="field">Публичный ключ<input id="supabase-anon-key" type="password" autocomplete="off" placeholder="eyJ… или sb_publishable_…" value="${esc(state.settings?.supabaseAnonKey||'')}"></label></div><div class="setting-actions">${btn(connected?'Обновить список':'Подключиться','online-connect','button primary')}${btn('Отключиться','online-disconnect','button ghost',connected?'':'disabled')}</div>${status}<small class="muted">Перед первым запуском выполни SQL из папки supabase/schema.sql в SQL Editor проекта Supabase.</small></section>
+    ${joined?`<section class="panel online-live-panel"><div class="panel-title"><h3>${esc(online.currentServer.name)}</h3><span class="online-indicator online">В СЕТИ · ${players.length}</span></div><p class="muted">Ты в серверной комнате. Другие участники отображаются в 2D-сцене, когда находятся в той же локации.</p><div class="online-player-list">${players.map(player=>`<div class="online-player-row"><span class="online-player-dot"></span><span><b>${esc(player.player_name||player.character_name||'Сталкер')}</b><small>${esc(player.location_id?LOCATIONS.find(loc=>loc.id===player.location_id)?.name||'Кордон':'В меню')}</small></span><small>${player.player_id===online.playerId?'ТЫ':'ИГРОК'}</small></div>`).join('')||'<small>Синхронизация списка участников…</small>'}</div><div class="online-chat-feed">${chat.slice(-24).map(msg=>`<div class="online-chat-line"><b>${esc(msg.player_name||'Сталкер')}</b><span>${esc(msg.text||'')}</span></div>`).join('')||'<small class="muted">Чат сервера пока пуст.</small>'}</div><form id="online-chat-form" class="online-chat-form"><select data-online-chat-scope aria-label="Канал чата"><option value="global">Все игроки сервера</option><option value="faction">Только моя группировка</option></select><input id="online-chat-input" type="text" maxlength="240" placeholder="Сообщение в радиоэфир…" autocomplete="off"><button class="button primary" type="submit">Отправить</button></form>${btn('Покинуть сервер','online-leave','button danger-ghost')}</section>`:''}
+    <section class="panel online-servers-panel"><div class="panel-title"><h3>Список серверов</h3><span>${servers.length} / 50</span></div><div class="online-server-list">${serverCards}</div><form id="online-create-form" class="online-create-form"><label class="field">Название сервера<input id="online-server-name" maxlength="28" placeholder="Например, Кордон · EU" required></label><label class="field">Регион<select id="online-server-region"><option value="EU">Европа</option><option value="US">Северная Америка</option><option value="ASIA">Азия</option></select></label><button class="button primary" type="submit" ${connected&&!joined?'':'disabled'}>＋ Создать сервер</button></form></section>
+    <aside class="online-notice"><b>Состояние онлайн-режима</b><p>В этой версии синхронизируются список игроков, их локации и серверный чат. Инвентарь, задания, бои и NPC остаются локальными для каждого клиента — это первая сетевая версия, а не общий кооперативный мир.</p></aside>
   </section>`;
 }
 
@@ -216,6 +235,10 @@ function renderLocation(game, character, state) {
   const hiddenLocationAction='';
   const selectedSpot=spots.find(spot=>spot.id===game.player?.shelterSpotId);
   const currentArea=spots.find(spot=>spot.id===game.currentAreaId) || selectedSpot || null;
+  const navTarget=LOCATIONS.find(loc=>loc.id===game.player?.navigationTargetId)||null;
+  const navRoute=navTarget?findRoute(game.locationId,navTarget.id,game.player?.faction||null):[];
+  const navNext=navRoute.length>1?LOCATIONS.find(loc=>loc.id===navRoute[1]):null;
+  const sceneRoute=navTarget?`<section class="scene-route-strip"><div><small>ПЕШИЙ МАРШРУТ</small><b>${esc(navTarget.name)}</b><span>${navNext?`Следующий участок: ${esc(navNext.name)} · осталось ${Math.max(0,navRoute.length-1)}`:'Ты на месте назначения'}</span></div><div>${navNext?btn('Иду дальше','map-navigation-continue','button tiny primary'):''}${btn('Карта КПК','pda-toggle','button tiny ghost')}</div></section>`:'';
   const rescueButton=game.locationId==='atp'&&!game.atpRescue?.cleared?btn('Освободить пленников','atp-rescue-start','button tiny danger'):'';
   const locationSceneActions=`${btn('Осмотреться','explore-open','button tiny ghost')}${rescueButton}`;
   const scene=ASSETS.areaBackgrounds?.[currentArea?.id] || ASSETS.locationBackgrounds?.[game.locationId] || '';
@@ -239,7 +262,9 @@ function renderLocation(game, character, state) {
   const roomLight=game.locationLights?.[game.locationId]?1.22:1;
   const brightnessValue=Math.max(.42,daylight*weatherDim*interiorDim*roomLight*(state?.ui?.flashlight?1.25:1));
   const brightness=`brightness(${brightnessValue.toFixed(2)})`;
-  const gmText=currentArea?.description || game.currentDescription||location?.desc||'Оглядись. Кордон редко бывает по-настоящему тихим.';
+  const gmText=game.gmLastMessage || currentArea?.description || game.currentDescription||location?.desc||'Оглядись. Кордон редко бывает по-настоящему тихим.';
+  const gmHeading=game.gmLastMessage?'ПОСЛЕДНЯЯ РЕПЛИКА ГЕЙМ-МАСТЕРА':`GAME MASTER · ${location?.name||'КОРДОН'}`;
+  const gmHistoryLink=game.gmLastMessage?`<button class="gm-history-link" data-action="tab" data-tab="messages">Открыть полный журнал ↗</button>`:'';
   // Classic 2D encounter presentation: location art, character cut-outs and turn-based encounter panel.
   const enemy=game.activeEncounter||null;
   const enemyEmoji=enemy?.type==='blind-dog'?'🐕':enemy?.type==='flesh'?'🐖':enemy?.type==='military'||enemy?.type==='bandit'||enemy?.type==='stalker'?'🕴️':'☢';
@@ -268,7 +293,9 @@ function renderLocation(game, character, state) {
   const nearbyNpcs=npcs.slice(0,8);
   const sceneActors=nearbyNpcs.map((npc,index)=>`<button class="scene-actor scene-actor-npc actor-position-${index%5}" data-action="talk" data-id="${esc(npc.id)}" title="Поговорить: ${esc(npc.name)}">${isImageSource(npc.appearance)?`<img src="${esc(npc.appearance)}" alt="${esc(npc.name)}" loading="lazy">`:`<span class="scene-actor-placeholder">☻</span>`}<span class="scene-actor-label"><b>${esc(npc.name)}</b><small>${esc(npc.role||'Сталкер')}</small></span></button>`).join('');
   const playerAppearance=isImageSource(character?.appearance)?character.appearance:(ASSETS.npcBodies?.[game.player?.faction]?.[0]||'');
-  const playerActor=playerAppearance?`<div class="scene-player-actor" aria-label="Персонаж игрока"><img src="${esc(playerAppearance)}" alt="${esc(character?.name||'Сталкер')}" loading="lazy"><span>${esc(character?.name||'Сталкер')}</span></div>`:'';
+  const playerPosition=game.player?.scenePosition||{x:12,y:0};
+  const playerActor=`<div class="scene-player-actor" style="left:${Math.max(2,Math.min(92,Number(playerPosition.x)||12))}%;bottom:${Math.max(0,Math.min(48,Number(playerPosition.y)||0))}%" aria-label="Персонаж игрока">${playerAppearance?`<img src="${esc(playerAppearance)}" alt="${esc(character?.name||'Сталкер')}" loading="lazy">`:'<span class="scene-player-fallback">♟</span>'}<span>${esc(character?.name||'Сталкер')}</span></div>`;
+  const onlineActors=(state?.online?.currentServer?state.online.players||[]:[]).filter(player=>player.player_id!==state.online.playerId&&player.location_id===game.locationId&&(player.current_area_id??null)===(game.currentAreaId??null)).slice(0,8).map((player,index)=>`<div class="scene-actor scene-actor-online actor-position-${index%5}" title="Игрок онлайн: ${esc(player.player_name||'Сталкер')}"><span class="online-actor-mark">●</span><span class="scene-actor-label"><b>${esc(player.player_name||'Сталкер')}</b><small>Игрок онлайн</small></span></div>`).join('');
   const vignette=maskClass?`<div class="mask-vignette ${maskClass}"></div>`:'';
   const anomalyNames={trampoline:'Трамплин',carousel:'Карусель',vortex:'Воронка'};
   const hazardLabels=[...(location?.hazards||[]).map(h=>h==='radiation'?'☢ Радиационный очаг':'◉ Гравитационная аномалия'),...(location?.anomalies||[]).map(id=>`◉ ${anomalyNames[id]||id}`)];
@@ -276,9 +303,11 @@ function renderLocation(game, character, state) {
   const anomaly=location?.hazards?.includes('gravity')?`<div class="anomaly-scene" aria-hidden="true"><i></i><i></i><i></i></div>`:'';
   return `<section class="location-scene location-scene-2d ${enemy?'in-combat':''} ${maskClass}" style="--scene-image:url('${scene}');--scene-brightness:${brightness}">
     <div class="scene-background" style="background-image:linear-gradient(90deg,rgba(7,11,7,.72),rgba(7,11,7,.04) 55%,rgba(7,11,7,.5)),url('${scene}');filter:${brightness}"></div>${vignette}${anomaly}
-    <div class="scene-topline"><div class="scene-gm"><small>GAME MASTER · ${esc(location?.name||'КОРДОН')}</small><p>${esc(gmText)}</p>${locationSceneActions?`<div class="scene-gm-actions">${locationSceneActions}</div>`:''}</div><div class="scene-clock"><b>${time.time}</b><span>${esc(time.date)}</span><small>${esc(game.weather||'Пасмурно')}</small></div></div>
+    <div class="scene-topline"><div class="scene-gm ${game.gmLastMessage?'scene-gm-persistent':''}"><small>${esc(gmHeading)}</small><p>${esc(gmText)}</p>${gmHistoryLink}${locationSceneActions?`<div class="scene-gm-actions">${locationSceneActions}</div>`:''}</div><div class="scene-clock"><b>${time.time}</b><span>${esc(time.date)}</span><small>${esc(game.weather||'Пасмурно')}</small></div></div>${sceneRoute}
     <div class="scene-vitals"><span>♥ ${game.player.hp}/${game.player.maxHp}</span><span>⚡ ${Math.round(game.player.stamina)}%</span><span class="${game.player.hunger>=75?'vital-warning':''}">🍞 Голод ${Math.round(game.player.hunger)}%</span><span class="${game.player.thirst>=75?'vital-warning':''}">💧 Жажда ${Math.round(game.player.thirst)}%</span><span>☢ ${Math.round(game.player.radiation)}%</span>${countItem(game.inventory,'medved')?`<span>📡 Медведь: ${location?.anomalies?.length?'есть отклик':'тихо'}</span>`:''}${emissionCountdown}</div>
-    <div class="scene-actors-layer" aria-label="Персонажи локации">${playerActor}${sceneActors}</div>
+    <div class="scene-actors-layer" aria-label="Персонажи локации">${playerActor}${sceneActors}${onlineActors}</div>
+    <div class="scene-walk-controls" aria-label="Управление движением"><span>ХОДЬБА · WASD / СТРЕЛКИ</span><div class="scene-walk-pad"><button type="button" data-move-y="1" aria-label="Вверх">▲</button><button type="button" data-move-x="-1" aria-label="Влево">◀</button><button type="button" data-move-y="-1" aria-label="Вниз">▼</button><button type="button" data-move-x="1" aria-label="Вправо">▶</button></div></div>
+    ${state.online?.currentServer?`<aside class="scene-location-chat"><div class="scene-location-chat-head"><b>РАЦИЯ · ${esc(location?.name||'ЛОКАЦИЯ')}</b><small>видят игроки здесь</small></div><div class="scene-location-chat-feed">${(state.online.chat||[]).filter(msg=>msg.scope==='location'&&msg.location_id===game.locationId).slice(-4).map(msg=>`<p><b>${esc(msg.player_name||'Сталкер')}</b> ${esc(msg.text||'')}</p>`).join('')||'<small>Пока тихо.</small>'}</div><form id="scene-chat-form"><input id="scene-chat-input" type="text" maxlength="240" placeholder="Сообщение рядом…" autocomplete="off"><button type="submit" aria-label="Отправить сообщение">➤</button></form></aside>`:''}
     ${emissionBanner}${hazards}${enemyStage}${combatEffect}${quickCombat}
     ${consuming?`<div class="consumption-action-overlay"><div class="consumption-item-art">${itemImage(consuming)}</div><b>${esc(consuming.name)}</b><small>${consuming.cat==='Еда'?'Ты ешь':'Ты используешь предмет'}</small></div>`:''}
     <div class="scene-footer scene-footer-2d"><aside class="scene-right-rail"><div class="scene-loadout-hotbar scene-loadout-hotbar-2d">${equipmentHotbar}</div>${weaponHud}</aside></div>
@@ -287,6 +316,9 @@ function renderLocation(game, character, state) {
 
 function renderMap(game,state) {
   const mapLocations=LOCATIONS.filter(loc=>loc.mapVisible!==false);
+  const navTarget=LOCATIONS.find(loc=>loc.id===game.player?.navigationTargetId)||null;
+  const navRoute=navTarget?findRoute(game.locationId,navTarget.id,game.player?.faction||null):[];
+  const nextStop=navRoute.length>1?LOCATIONS.find(loc=>loc.id===navRoute[1]):null;
   const activeQuests=(game.quests||[]).filter(q=>['active','ready'].includes(q.status));
   const questTarget=quest=>quest.id==='wolf-dog-pack'?'trailer':quest.condition?.startsWith('visit:')?quest.condition.slice(6):quest.condition==='search:stop'?'stop':quest.condition==='artifact:anomaly-dump'?'anomaly-dump':null;
   const targets=new Set(activeQuests.map(questTarget).filter(Boolean));
@@ -294,7 +326,7 @@ function renderMap(game,state) {
   if(storyTarget?.location) targets.add(storyTarget.location);
   return `<div class="tab-page map-page map-page-points">
     <div class="map-toolbar"><div><div class="eyebrow">КПК · НАВИГАЦИЯ</div><h2>Карта Кордона</h2></div><div class="map-toolbar-status"><small>${esc(getGameDateTime(game.clock).time)}</small></div></div>
-    <div class="map-points-only"><section class="map-map-column"><div class="map-frame map-frame-large"><img src="${ASSETS.map}" alt="Карта Кордона" loading="eager" decoding="async" fetchpriority="high" onerror="this.classList.add('map-image-error');this.nextElementSibling.hidden=false"><div class="map-fallback" hidden>КАРТА КОРДОНА<br><small>Изображение карты недоступно</small></div><div class="map-pins">${mapLocations.map(loc=>`<button class="map-pin point-only ${loc.id===game.locationId?'current':''} ${targets.has(loc.id)?'quest-target':''}" style="left:${loc.x}%;top:${loc.y}%" data-action="location-open" data-id="${loc.id}" aria-label="${esc(loc.name)}"><span aria-hidden="true">⌖</span></button>`).join('')}</div></div><div class="map-key"><span><i class="map-key-dot current"></i> Текущая точка</span><span><i class="map-key-dot quest"></i> Цель задания</span></div></section></div>
+    <div class="map-points-only"><section class="map-map-column"><div class="map-frame map-frame-large"><img src="${ASSETS.map}" alt="Карта Кордона" loading="eager" decoding="async" fetchpriority="high" onerror="this.classList.add('map-image-error');this.nextElementSibling.hidden=false"><div class="map-fallback" hidden>КАРТА КОРДОНА<br><small>Изображение карты недоступно</small></div><div class="map-pins">${mapLocations.map(loc=>`<button class="map-pin point-only ${loc.id===game.locationId?'current':''} ${targets.has(loc.id)?'quest-target':''} ${loc.id===navTarget?.id?'navigation-target':''} ${loc.id===nextStop?.id?'navigation-next':''}" style="left:${loc.x}%;top:${loc.y}%" data-action="location-open" data-id="${loc.id}" aria-label="${esc(loc.name)}"><span aria-hidden="true">⌖</span></button>`).join('')}</div></div><div class="map-key"><span><i class="map-key-dot current"></i> Текущая точка</span><span><i class="map-key-dot quest"></i> Цель задания</span>${navTarget?'<span><i class="map-key-dot navigation"></i> Маршрут</span>':''}</div>${navTarget?`<section class="map-route-panel"><div><div class="eyebrow">АКТИВНЫЙ ПЕШИЙ МАРШРУТ</div><b>${esc(game.locationId===navTarget.id?'Прибыл: '+navTarget.name:navTarget.name)}</b><small>${nextStop?`Следующий ориентир: ${esc(nextStop.name)} · ещё ${Math.max(0,navRoute.length-1)} участка(ов)`:'Ты уже на месте.'}</small></div><div class="map-route-actions">${navRoute.length>1?btn('Идти дальше','map-navigation-continue','button primary'):''}${btn('Снять маршрут','map-navigation-cancel','button ghost')}</div></section>`:''}</section></div>
   </div>`;
 }
 
@@ -337,7 +369,7 @@ function renderLootPanel(game) {
 
 function renderStats(game, character) {
   const p=game.player;
-  return `<div class="tab-page"><div class="tab-heading"><div><div class="eyebrow">КПК · ЛИЧНОЕ ДЕЛО</div><h2>Статистика персонажа</h2><p>${esc(character.name)} · ${esc(FACTIONS.find(f=>f.id===p.faction)?.name||'Фракция')}</p></div><div class="profile-heading-art">${factionInsignia(p.faction)}${avatarMarkup(character.avatar,character.name,'☢')}</div></div>
+  return `<div class="tab-page"><div class="tab-heading"><div><div class="eyebrow">КПК · ЛИЧНОЕ ДЕЛО</div><h2>Статистика персонажа</h2><p>${esc(character.name)} · ${esc(FACTIONS.find(f=>f.id===p.faction)?.name||'Фракция')}</p></div><div class="profile-heading-art">${avatarMarkup(character.avatar,character.name,'☢')}${factionInsignia(p.faction)}</div></div>
     <div class="stats-grid"><article class="metric-card"><span>Здоровье</span><strong>${p.hp}<small> / ${p.maxHp}</small></strong></article><article class="metric-card"><span>Репутация</span><strong>${p.reputation}</strong></article><article class="metric-card"><span>Рейтинг</span><strong>${p.rating}</strong></article><article class="metric-card"><span>Звание</span><strong class="rank-text">${esc(p.rank)}</strong>${p.faction==='military'?`<small>Позывной: «${esc(p.callsign||'Не назначен')}»</small>`:''}</article><article class="metric-card"><span>Убеждено противников</span><strong>${p.kills}</strong></article><article class="metric-card"><span>Артефактов найдено</span><strong>${p.artifacts}</strong></article></div>
     <div class="panel bars-panel">${bar('Выносливость',p.stamina,'stamina')}${bar('Голод',p.hunger,'warning')}${bar('Жажда',p.thirst,'warning')}${bar('Радиация',p.radiation,'danger')}${bar('Стресс',p.stress||0,'warning')}</div>
     <div class="panel bio-panel"><h3>Досье</h3><div class="bio-grid"><span>Дата рождения</span><b>${esc(character.birthDate||'Не указана')}</b><span>Рост / вес</span><b>${character.height?`${esc(character.height)} см`: '—'} / ${character.weight?`${esc(character.weight)} кг`:'—'}</b><span>Характер</span><b>${esc(character.personality||'Не указан')}</b></div><p>${esc(character.biography||'Биография не заполнена.')}</p>${character.notes?`<p class="muted">${esc(character.notes)}</p>`:''}</div>
@@ -346,11 +378,13 @@ function renderStats(game, character) {
   </div>`;
 }
 
-function renderMessages(game) {
+function renderMessages(game,state={}) {
   const messages = game.log || [];
-  return `<div class="tab-page"><div class="tab-heading"><div><div class="eyebrow">КПК · ЖУРНАЛ</div><h2>Сообщения</h2><p>Записи действий, найденные сведения и события Зоны.</p></div>${btn('Осмотреться','inspect','button ghost')}</div>
-    <div class="message-feed">${messages.length?messages.map(m=>`<article class="message-entry ${m.type||'system'}"><div class="message-meta"><span>${m.type==='player'?'ТЫ':m.type==='danger'?'ОПАСНОСТЬ':'СИСТЕМА'}</span><small>${esc(m.at||'')}</small></div><p>${esc(m.text)}</p></article>`).join(''):'<div class="empty-state">Журнал пока пуст.</div>'}</div>
-  </div>`;
+  const online=state.online||{};
+  const scope=online.chatScope==='faction'?'faction':'global';
+  const radioMessages=(online.chat||[]).filter(message=>message.scope===scope).slice(-40);
+  const radio=online.currentServer?`<section class="pda-radio-panel"><div class="panel-title"><div><div class="eyebrow">ZONE LINK · КПК</div><h3>Общий радиоэфир</h3></div><span class="online-indicator online">${scope==='faction'?'ГРУППИРОВКА':'ВСЕ СЕРВЕРА'}</span></div><label class="pda-radio-filter">Кто слышит<select data-online-chat-scope><option value="global" ${scope==='global'?'selected':''}>Все игроки сервера</option><option value="faction" ${scope==='faction'?'selected':''}>Только моя группировка</option></select></label><div class="online-chat-feed pda-radio-feed">${radioMessages.map(message=>`<div class="online-chat-line"><b>${esc(message.player_name||'Сталкер')}</b><span>${esc(message.text||'')}</span></div>`).join('')||'<small class="muted">В эфире пока тихо.</small>'}</div><form id="pda-radio-chat-form" class="online-chat-form"><input id="online-pda-chat-input" type="text" maxlength="240" placeholder="Сообщение в радиоэфир…" autocomplete="off"><button class="button primary" type="submit">Передать</button></form></section>`:`<section class="pda-radio-panel"><div class="panel-title"><h3>Радиоэфир</h3></div><p class="muted">Подключись к серверу, чтобы писать всем игрокам или только своей группировке.</p></section>`;
+  return `<div class="tab-page"><div class="tab-heading"><div><div class="eyebrow">КПК · СООБЩЕНИЯ</div><h2>Журнал и связь</h2><p>Записи действий, реплики Гейм-мастера и сообщения по радио.</p></div>${btn('Осмотреться','inspect','button ghost')}</div>${radio}<div class="message-feed">${messages.length?messages.map(m=>`<article class="message-entry ${m.type||'system'}"><div class="message-meta"><span>${m.type==='player'?'ТЫ':m.type==='gm'?'ГЕЙМ-МАСТЕР':m.type==='danger'?'ОПАСНОСТЬ':'СИСТЕМА'}</span><small>${esc(m.at||'')}</small></div><p>${esc(m.text)}</p></article>`).join(''):'<div class="empty-state">Журнал пока пуст.</div>'}</div></div>`;
 }
 
 function renderQuests(game) {
@@ -559,7 +593,7 @@ export function renderModal(state) {
     const hazards=[...(loc.hazards||[]).map(id=>hazardNames[id]||id),...(loc.anomalies||[]).map(id=>hazardNames[id]||id)].filter(Boolean);
     const hazardMarkup=hazards.length?`<div class="map-location-meta">${[...new Set(hazards)].map(label=>`<span>${esc(label)}</span>`).join('')}</div>`:'<small class="muted">Особые опасности пока не отмечены.</small>';
     const sceneIcon=loc.hazards?.includes('gravity')?'◉':loc.id==='trailer'?'▣':loc.id==='atp'?'⚙':loc.id.includes('checkpoint')?'⚑':loc.id==='elevator'?'▥':'⌂';
-    return `<div class="modal-shade"><div class="modal-card map-location-modal map-point-card"><button class="modal-close" data-action="close-modal" aria-label="Закрыть">×</button><div class="map-location-head"><div><div class="eyebrow">КОРДОН · МЕТКА КПК</div><h2>${esc(loc.name)}</h2><small>${current?'Текущее местоположение':'Отмеченная точка'}</small></div><span class="map-location-flag">${current?'ТЫ ЗДЕСЬ':'ТОЧКА'}</span></div><div class="map-location-art scene-${esc(loc.id)}"><span>${sceneIcon}</span><b>${esc(loc.name.toUpperCase())}</b><small>ВИЗУАЛЬНЫЙ ОРИЕНТИР</small></div><p>${esc(loc.desc)}</p>${hazardMarkup}<div class="modal-actions">${current?'':btn('Отметить пеший маршрут','map-modal-travel','button primary')}${btn('Закрыть','close-modal','button ghost')}</div></div></div>`;
+    return `<div class="modal-shade"><div class="modal-card map-location-modal map-point-card"><button class="modal-close" data-action="close-modal" aria-label="Закрыть">×</button><div class="map-location-head"><div><div class="eyebrow">КОРДОН · МЕТКА КПК</div><h2>${esc(loc.name)}</h2><small>${current?'Текущее местоположение':'Отмеченная точка'}</small></div><span class="map-location-flag">${current?'ТЫ ЗДЕСЬ':'ТОЧКА'}</span></div><div class="map-location-art scene-${esc(loc.id)}"><span>${sceneIcon}</span><b>${esc(loc.name.toUpperCase())}</b><small>ВИЗУАЛЬНЫЙ ОРИЕНТИР</small></div><p>${esc(loc.desc)}</p>${hazardMarkup}<div class="modal-actions">${current?'':btn('Начать путь','map-modal-travel','button primary')}${btn('Закрыть','close-modal','button ghost')}</div></div></div>`;
   }
   if (state.ui.modal === 'item-details') {
     const item=getItem(state.ui.itemDetailsId); if(!item) return '';
@@ -621,20 +655,20 @@ export function renderGame(state) {
   else if (!['location',...pdaTabs].includes(state.ui.tab)) state.ui.tab='location';
   const tabs={
     location:renderLocation(game,character,state), map:renderMap(game,state),
-    stats:renderStats(game,character), messages:renderMessages(game), quests:renderQuests(game), contacts:renderContacts(game,state), encyclopedia:renderEncyclopedia(game,state), help:renderHelp(game,state)
+    stats:renderStats(game,character), messages:renderMessages(game,state), quests:renderQuests(game), contacts:renderContacts(game,state), encyclopedia:renderEncyclopedia(game,state), help:renderHelp(game,state)
   };
   const pdaOpen=!!state.ui.pdaOpen;
   if (pdaOpen) {
     return `<section class="pda-fullscreen-page" aria-label="КПК персонажа" style="--pda-texture:url('${ASSETS.pdaTexture||ASSETS.pda}');--pda-shell:url('${ASSETS.pda}')">
-      <header class="pda-fullscreen-header"><div class="pda-device-mark">${iconSvg('book')} <span>ZONE LINK</span></div><div class="pda-device-player">${avatarMarkup(character.avatar,character.name,'☢')}<div><b>${esc(character.name)}</b><small>${esc(FACTIONS.find(f=>f.id===game.player.faction)?.name||'')} · ${clock.date} · ${clock.time}</small></div></div><div class="pda-device-status"><span>${money(game.money)}</span><span>♥ ${game.player.hp}/${game.player.maxHp}</span></div>${btn(`${iconSvg('book')} Закрыть КПК`,'pda-toggle','button pda-close-button','aria-label="Закрыть КПК и вернуться в игру"')}</header>
+      <header class="pda-fullscreen-header"><div class="pda-device-mark">${iconSvg('book')} <span>ZONE LINK</span></div><div class="pda-device-player"><div><b>${esc(character.name)}</b><small>${esc(FACTIONS.find(f=>f.id===game.player.faction)?.name||'')} · ${clock.date} · ${clock.time}</small></div></div><div class="pda-device-status"><span>${money(game.money)}</span><span>♥ ${game.player.hp}/${game.player.maxHp}</span></div>${btn(`${iconSvg('book')} Закрыть КПК`,'pda-toggle','button pda-close-button','aria-label="Закрыть КПК и вернуться в игру"')}</header>
       <div class="pda-fullscreen-tabs"><nav class="game-nav" aria-label="Разделы КПК">${gameNav(state.ui.tab||'map')}</nav></div>
       <main class="pda-fullscreen-content">${tabs[state.ui.tab]||tabs.map}</main>
       ${renderArtifact(game)}${renderDialogue(game,character)}${state.ui.modal==='sleep'?renderSleep(game):''}
     </section>`;
   }
   return `<section class="game-shell"><div class="game-main">
-    <header class="game-topbar"><div class="topbar-player">${avatarMarkup(character.avatar,character.name,'☢')}<div><b>${esc(character.name)}</b><small>${esc(FACTIONS.find(f=>f.id===game.player.faction)?.name||'')}</small></div></div><div class="topbar-status"><span class="money-readout">${iconSvg('coins')} ${money(game.money)}</span><span>${iconSvg('heart')} ${game.player.hp}/${game.player.maxHp}</span><span class="clock-readout" data-game-clock>${iconSvg('clock')} ${clock.date} · ${clock.time}</span></div><div class="topbar-buttons">${btn(`${iconSvg('bag')} Рюкзак`,'inventory-open','button ghost')}${btn(`${iconSvg('book')} КПК`,'pda-toggle','button pda-toggle-button','aria-expanded="false"')}${btn(iconSvg('settings'),'settings','icon-button',`title="Настройки" aria-label="Настройки"`)}${btn(iconSvg('download'),'export-save','icon-button',`title="Экспорт сохранения" aria-label="Экспорт сохранения"`)}</div></header>
+    <header class="game-topbar"><div class="topbar-player"><div><b>${esc(character.name)}</b><small>${esc(FACTIONS.find(f=>f.id===game.player.faction)?.name||'')}</small></div></div><div class="topbar-status"><span class="money-readout">${iconSvg('coins')} ${money(game.money)}</span><span>${iconSvg('heart')} ${game.player.hp}/${game.player.maxHp}</span><span class="clock-readout" data-game-clock>${iconSvg('clock')} ${clock.date} · ${clock.time}</span></div><div class="topbar-buttons">${btn('🌐 Онлайн','online-open','button ghost')}${btn(`${iconSvg('bag')} Рюкзак`,'inventory-open','button ghost')}${btn(`${iconSvg('book')} КПК`,'pda-toggle','button pda-toggle-button','aria-expanded="false"')}${btn(iconSvg('settings'),'settings','icon-button',`title="Настройки" aria-label="Настройки"`)}${btn(iconSvg('download'),'export-save','icon-button',`title="Экспорт сохранения" aria-label="Экспорт сохранения"`)}</div></header>
     <div class="game-content pda-closed-content">${tabs.location}</div>
-    <form class="action-composer" id="action-form"><span class="composer-symbol">${iconSvg('talk')}</span><input id="player-action" type="text" maxlength="220" placeholder="Опиши действие… например: осмотреться, поговорить с Волком, обыскать местность" autocomplete="off"><button class="send-action" type="submit">${iconSvg('talk')} Отправить</button></form>
+    <form class="action-composer" id="action-form"><span class="composer-symbol">${iconSvg('talk')}</span><input id="player-action" type="text" maxlength="220" placeholder="Действие: «иду к хутору», «иду туда», «поговорить с Волком»…" autocomplete="off"><button class="send-action" type="submit">${iconSvg('talk')} Отправить</button></form>
   </div><nav class="mobile-game-nav" aria-label="Быстрые разделы КПК">${[['map','Карта'],['stats','Профиль'],['quests','Задания'],['contacts','Люди'],['messages','Журнал']].map(([key,label])=>`<button data-action="tab" data-tab="${key}" class="${state.ui.tab===key?'active':''}">${iconSvg(key)}<span>${label}</span></button>`).join('')}</nav>${renderArtifact(game)}${renderDialogue(game,character)}${state.ui.modal==='sleep'?renderSleep(game):''}</section>`;
 }

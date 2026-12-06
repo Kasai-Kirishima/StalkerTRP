@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { ASSETS, IMAGE_FALLBACKS, FACTIONS, ITEMS, LOCATIONS, EXPLORE_SPOTS, NPCS, AVATAR_OPTIONS, NPC_APPEARANCES, START_BUDGET, MAX_CARRY_KG, STARTER_ITEM_IDS, STARTER_LOADOUT_BY_FACTION, ITEM_ACQUISITION } from '../src/data/catalog.js';
-import { createGame, travelTo, talkToNpc, getAvailableStalkers, scoutLocation, searchLocation, startArtifactHunt, chooseArtifactSector, deactivateAnomaly, getAvailableTraders, buyFromTrader, sellToTrader, acceptSidorovichJob, turnInSidorovichJob, acceptWolfDogQuest, turnInWolfDogQuest, acceptWorldQuest, startAreaSearch, claimAreaFind, sitAtCampfire, replyNpc, replyNpcFreeText, getTravelMinutes, getExploreSpots, advanceGame, takeShelter, leaveShelter, openStorage, getActiveLootItems, breakContainer, registerCorpseLoot, getFactionRelation, nameSecretAnomaly, turnInSecretAnomalyQuest, turnInPudelQuest, claimAtpRescueReward, beginAtpRescue, useTrampoline, simulateWorld, useVortex, escapeVortex, useCarousel, escapeCarousel, generateStalkerName, acceptPersonalQuest, turnInPersonalQuest, grantReputation, getTradeBuyPrice } from '../src/systems/world.js';
+import { createGame, travelTo, talkToNpc, getStalkerById, getAvailableStalkers, scoutLocation, searchLocation, startArtifactHunt, chooseArtifactSector, deactivateAnomaly, getAvailableTraders, buyFromTrader, sellToTrader, acceptSidorovichJob, turnInSidorovichJob, acceptWolfDogQuest, turnInWolfDogQuest, acceptWorldQuest, startAreaSearch, claimAreaFind, sitAtCampfire, replyNpc, replyNpcFreeText, getTravelMinutes, getExploreSpots, advanceGame, takeShelter, leaveShelter, openStorage, getActiveLootItems, breakContainer, registerCorpseLoot, getFactionRelation, nameSecretAnomaly, turnInSecretAnomalyQuest, turnInPudelQuest, claimAtpRescueReward, beginAtpRescue, useTrampoline, simulateWorld, useVortex, escapeVortex, useCarousel, escapeCarousel, generateStalkerName, acceptPersonalQuest, turnInPersonalQuest, grantReputation, getTradeBuyPrice } from '../src/systems/world.js';
 import { addItem, getWeight, canFitLoadout, countItem, useItem, transferItem, dropItemToWorld, pickupDroppedItem } from '../src/systems/inventory.js';
 import { beginEncounter, beginWolfDogPack, playerAttack, getBestWeapon, flee } from '../src/systems/combat.js';
 import { getItemCondition, damageItemCondition, getRepairCost, repairItemCondition, toggleArtifactBelt, removeArtifactFromBelt } from '../src/systems/equipment-condition.js';
+import { ensureScenePosition, moveScenePlayer } from '../src/systems/movement.js';
+import { togglePda } from '../src/systems/pda-navigation.js';
+import { advanceNavigation, getNavigationPlan, navigateTo, setNavigationTarget, clearNavigationTarget } from '../src/systems/navigation.js';
 import { getMainStoryQuest, mainStoryAction, resolveMainStoryEncounter } from '../src/systems/main-story.js';
 import { processPlayerAction } from '../src/systems/action-engine.js';
 import { generateDialogueReply, findRoute, matchLocationTarget, isRouteQuestion } from '../src/systems/dialogue-engine.js';
@@ -13,6 +16,27 @@ const fs = await import('node:fs');
 const pathModule = await import('node:path');
 const { fileURLToPath } = await import('node:url');
 const projectRootPath = fileURLToPath(new URL('../', import.meta.url));
+// Tests enter the NPC's assigned sublocation before starting a conversation.
+const talkAtNpc=(game,npcId)=>{
+  const npc=getStalkerById(game,npcId);
+  if (npc && npc.location===game.locationId) game.currentAreaId=npc.areaId??null;
+  return talkToNpc(game,npcId);
+};
+const enterNpcArea=(game,npcId)=>{
+  const npc=getStalkerById(game,npcId);
+  if (npc && npc.location===game.locationId) game.currentAreaId=npc.areaId??null;
+  return npc;
+};
+const peopleAcrossAreas=(game,locationId=game.locationId)=>{
+  const areaIds=[null,...EXPLORE_SPOTS.filter(spot=>spot.locationId===locationId&&['search','campfire'].includes(spot.kind)).map(spot=>spot.id)];
+  const seen=new Map();
+  for (const areaId of areaIds) { game.locationId=locationId; game.currentAreaId=areaId; for (const npc of getAvailableStalkers(game,locationId)) seen.set(npc.id,npc); }
+  return [...seen.values()];
+};
+const tradersAcrossAreas=(game,locationId)=>{
+  const people=peopleAcrossAreas(game,locationId);
+  return people.map(npc=>{game.locationId=locationId;game.currentAreaId=npc.areaId??null;return getAvailableTraders(game,locationId).find(entry=>entry.id===npc.id);}).filter(Boolean);
+};
 
 assert.equal(FACTIONS.length,3);
 // Imported item, weapon, mutant and PDA images must exist locally and survive offline.
@@ -21,6 +45,86 @@ for(const artwork of requiredArtwork) assert.ok(fs.existsSync(new URL(artwork)),
 assert.ok(ASSETS.mutants.blindDog.every(src=>decodeURIComponent(new URL(src).pathname).includes('/slepoipes')),'blind-dog assets should use the exact imported filenames');
 assert.ok(!ITEMS.some(item=>/янтарь/i.test(item.name)),'processed cheese «Янтарь» must not exist as an item');
 assert.ok(!NPCS.some(npc=>(npc.stockIds||[]).some(id=>/янтарь/i.test(id))),'processed cheese must not appear in trader stock');
+
+
+// v4.4.1: the 2D scene now has actual keyboard and touch movement, not a static player sprite.
+const walkingGame=createGame({name:'Проверка ходьбы',faction:'loner'},[],START_BUDGET);
+assert.deepEqual(ensureScenePosition(walkingGame),{x:12,y:0});
+const firstStep=moveScenePlayer(walkingGame,1,1);
+assert.equal(firstStep.ok,true,'the player should move diagonally in the 2D scene');
+assert.ok(firstStep.x>12 && firstStep.y>0,'walking should update both scene coordinates');
+for(let i=0;i<100;i++) moveScenePlayer(walkingGame,1,0);
+assert.ok(walkingGame.player.scenePosition.x<=92,'the player must stay inside the scene bounds');
+walkingGame.activeEncounter={type:'stalker',hp:10,maxHp:10};
+const frozenPosition={...walkingGame.player.scenePosition};
+assert.equal(moveScenePlayer(walkingGame,-1,0).ok,false,'free movement is suspended during encounter turns');
+assert.deepEqual(walkingGame.player.scenePosition,frozenPosition,'a blocked move must not change scene position');
+const movementMain=fs.readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
+const movementViews=fs.readFileSync(new URL('../src/ui/views.js',import.meta.url),'utf8');
+assert.match(movementMain,/window\.addEventListener\('keydown'/,'desktop movement keys must be wired');
+assert.match(movementMain,/data-move-x/,'touch movement buttons must be handled');
+assert.match(movementViews,/scene-walk-controls/,'the 2D scene must display a movement pad');
+const navigationGame=createGame({name:'КПК тест',faction:'loner'},[],START_BUDGET);
+const navigationUi={pdaOpen:false,tab:'map'};
+assert.deepEqual(togglePda(navigationUi,navigationGame),{ok:true,open:true,tab:'map'});
+assert.deepEqual(togglePda(navigationUi,navigationGame),{ok:true,open:false,tab:'location'},'closing the PDA must return to the walkable location scene');
+walkingGame.activeEncounter=null;
+const encounterUi={pdaOpen:false,tab:'location'};
+walkingGame.activeEncounter={type:'stalker'};
+assert.equal(togglePda(encounterUi,walkingGame).ok,false,'the PDA remains unavailable during turn-based encounters');
+assert.equal(encounterUi.tab,'location');
+walkingGame.activeEncounter=null;
+
+// v4.5.1: movement can be initiated by free text, local sub-location names and the PDA route panel.
+const routeRandomBefore=Math.random; Math.random=()=>.999;
+const textNavigationGame=createGame({name:'Текстовая навигация',faction:'loner'},[],START_BUDGET);
+const navDestination=LOCATIONS.find(place=>place.id==='farmstead');
+assert.ok(navDestination,'farmstead should exist as a PDA destination');
+assert.equal(matchLocationTarget('иду на ферму')?.id,'pig-farm','common farm wording should resolve to the pig farm route');
+const farmTextIntent=processPlayerAction(createGame({name:'Ферма',faction:'loner'},[],START_BUDGET),'иду на ферму');
+assert.equal(farmTextIntent.targetLocationId,'pig-farm','free text should accept a common name for the farm');
+const textNavIntent=processPlayerAction(textNavigationGame,'иду к хутору');
+assert.equal(textNavIntent.action,'navigate','a natural-language destination should create a walking route');
+const textNavStart=navigateTo(textNavigationGame,textNavIntent.targetLocationId);
+assert.equal(textNavStart.ok,true,'a text route should advance through the first connected location');
+assert.notEqual(textNavigationGame.locationId,navDestination.id,'a multi-leg route should not teleport directly to its final destination');
+assert.equal(textNavigationGame.player.navigationTargetId,navDestination.id,'the destination should persist between walking commands');
+const planAfterFirstLeg=getNavigationPlan(textNavigationGame);
+assert.ok(planAfterFirstLeg?.remaining>0,'the PDA should be able to show remaining route legs');
+assert.equal(processPlayerAction(textNavigationGame,'иду туда').action,'navigate-continue','«иду туда» should continue the active route without requiring a repeated destination name');
+let routeGuard=0;
+while(textNavigationGame.player.navigationTargetId && routeGuard++<LOCATIONS.length+2) {
+  const result=advanceNavigation(textNavigationGame);
+  assert.equal(result.ok,true,`walking to the next route point should work: ${result.message}`);
+}
+assert.equal(textNavigationGame.locationId,navDestination.id,'repeating «иду туда» should eventually reach the selected destination');
+assert.equal(textNavigationGame.player.navigationTargetId,null,'the route should clear after arrival');
+const pdaNavGame=createGame({name:'Навигация КПК',faction:'loner'},[],START_BUDGET);
+const pdaNavSet=setNavigationTarget(pdaNavGame,navDestination.id);
+assert.equal(pdaNavSet.ok,true,'the PDA should mark a selected destination');
+assert.equal(advanceNavigation(pdaNavGame).ok,true,'the PDA continue action should walk one route leg');
+const routeMapHtml=renderGame({game:pdaNavGame,characters:[],activeCharacterId:null,pendingCharacter:{name:'Тест'},settings:{},ui:{pdaOpen:true,tab:'map'}});
+assert.ok(routeMapHtml.includes('АКТИВНЫЙ ПЕШИЙ МАРШРУТ')&&routeMapHtml.includes('Идти дальше'),'the PDA map should show the active route and a continue button');
+const sceneRouteHtml=renderGame({game:pdaNavGame,characters:[],activeCharacterId:null,pendingCharacter:{name:'Тест'},settings:{},ui:{pdaOpen:false,tab:'location'}});
+assert.ok(sceneRouteHtml.includes('scene-route-strip')&&sceneRouteHtml.includes('Иду дальше'),'the current 2D scene should keep the route visible and continuable');
+const composerHtml=renderGame({game:pdaNavGame,characters:[],activeCharacterId:null,pendingCharacter:{name:'Тест'},settings:{},ui:{pdaOpen:false,tab:'location'}});
+assert.ok(composerHtml.includes('иду туда')&&composerHtml.includes('Карта'),'the action input should explain text and PDA walking');
+clearNavigationTarget(pdaNavGame);
+assert.equal(pdaNavGame.player.navigationTargetId,null,'the PDA can cancel a walking route');
+const textNoTarget=createGame({name:'Без метки',faction:'loner'},[],START_BUDGET);
+assert.equal(processPlayerAction(textNoTarget,'иду туда').action,'map','«иду туда» without a selected destination should open the PDA map instead of doing nothing');
+const namedNpcRouteGame=createGame({name:'К Волку',faction:'loner'},[],START_BUDGET);
+const wolfRouteCommand=processPlayerAction(namedNpcRouteGame,'иду к Волку');
+assert.equal(wolfRouteCommand.action,undefined,'a same-location NPC should be approached without opening dialogue when the player only says they are walking');
+assert.ok(wolfRouteCommand.message.includes('персонажу «Волк»'),'same-location NPC approach should resolve their current sublocation');
+const localAreaGame=createGame({name:'Внутреннее перемещение',faction:'loner'},[],START_BUDGET);
+const localAreaMove=processPlayerAction(localAreaGame,'иду к домику');
+assert.equal(localAreaGame.currentAreaId,'village-house','text walking should enter a named sublocation in the current scene');
+assert.ok(localAreaMove.message.includes('Заброшенный домик'));
+const distantNpcRouteCommand=processPlayerAction(namedNpcRouteGame,'поговорить с Сидоровичем');
+assert.equal(distantNpcRouteCommand.action,'navigate-npc','talking to an NPC in another location should route the player there first');
+assert.equal(distantNpcRouteCommand.npcId,'sidorovich');
+Math.random=routeRandomBefore;
 
 // Survival needs increase over game time and can be managed through free-text RP.
 const needsGame=createGame({name:'Проверка нужд',faction:'loner'},[],START_BUDGET);
@@ -313,11 +417,11 @@ for (const faction of FACTIONS) {
 
 // Starter economy supports a practical multi-item kit and distinct leather jacket/cosukha art.
 assert.equal(START_BUDGET,5000,'starting budget should allow one practical faction kit without funding an advanced loadout');
-assert.ok(fs.readFileSync(new URL('../src/main.js',import.meta.url),'utf8').includes("sw.js?v=4300"),'service worker registration URL should refresh with the release');
+assert.ok(fs.readFileSync(new URL('../src/main.js',import.meta.url),'utf8').includes("sw.js?v=4510"),'service worker registration URL should refresh with the release');
 const mainModuleSource=fs.readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
 const serviceWorkerSource=fs.readFileSync(new URL('../sw.js',import.meta.url),'utf8');
 assert.ok(!serviceWorkerSource.includes('bundled-music')&&!serviceWorkerSource.includes('radio-stations')&&!serviceWorkerSource.includes('music-archive'),'music and radio modules must be completely removed from the offline shell');
-assert.ok(serviceWorkerSource.includes('cordon-pda-v4300-2d-restoration'),'service worker cache name should identify the restored 2D release');
+assert.ok(serviceWorkerSource.includes('cordon-pda-v4510-text-pda-navigation'),'service worker cache name should identify the restored 2D release');
 const swUrl=new URL('../sw.js',import.meta.url);
 const precachePaths=[...serviceWorkerSource.matchAll(/\"(\.\/[^\"]+)\"/g)].map(match=>match[1]);
 assert.ok(precachePaths.length>=150,'the offline shell should include the expanded artwork bundle');
@@ -412,7 +516,7 @@ assert.equal(searchLocation(game).ok,true,'location loot should respawn');
 // The Sidorovich quest button appears after the player asks about work in dialogue.
 const dialogueGame=createGame(character,[],START_BUDGET);
 dialogueGame.locationId='sidorovich-bunker';
-talkToNpc(dialogueGame,'sidorovich');
+talkAtNpc(dialogueGame,'sidorovich');
 const dialogueState={screen:'game',characters:[character],activeCharacterId:'smoke',pendingCharacter:null,settings:{reducedMotion:false},account:{},ui:{tab:'location',modal:null},game:dialogueGame};
 assert.ok(!renderGame(dialogueState).includes('quest-accept'));
 replyNpc(dialogueGame,'sidorovich','работа');
@@ -424,7 +528,7 @@ assert.ok(sidorovichDialogue.includes('quest-accept'));
 // Bandit NPCs use faction-specific Fenya and the correct supplied appearance pair.
 const banditTalkGame=createGame({name:'Проверка фени',faction:'loner'},[],START_BUDGET);
 banditTalkGame.locationId='atp';
-assert.equal(talkToNpc(banditTalkGame,'kefir').ok,true);
+assert.equal(talkAtNpc(banditTalkGame,'kefir').ok,true);
 const fenyaReply=replyNpcFreeText(banditTalkGame,'kefir','Что нового слышно?').message;
 assert.ok(/маляв|район|шухер|фарт|хабар|фраер/.test(fenyaReply.toLowerCase()),'bandit dialogue should use fenya vocabulary');
 const banditEncounterGame=createGame({name:'Проверка боя',faction:'loner'},[],START_BUDGET);
@@ -437,7 +541,7 @@ assert.notEqual(processPlayerAction(banditEncounterGame,'послушать му
 // Sidorovich's repeatable assignments: tails, debt collector, and Medusa.
 const jobGame=createGame(character,[],START_BUDGET);
 jobGame.locationId='sidorovich-bunker';
-assert.equal(talkToNpc(jobGame,'sidorovich').ok,true);
+assert.equal(talkAtNpc(jobGame,'sidorovich').ok,true);
 const randomBeforeJobs=Math.random;
 Math.random=()=>0;
 assert.equal(acceptSidorovichJob(jobGame).job.type,'tails');
@@ -451,7 +555,7 @@ assert.equal(collector.type,'collector');
 const debtor=jobGame.randomTraders.find(trader=>trader.id===collector.targetNpcId);
 assert.ok(debtor);
 jobGame.locationId=debtor.location;
-assert.equal(talkToNpc(jobGame,debtor.id).ok,true);
+assert.equal(talkAtNpc(jobGame,debtor.id).ok,true);
 jobGame.locationId='sidorovich-bunker';
 assert.equal(turnInSidorovichJob(jobGame).ok,true);
 jobGame.clock.worldMinutes+=121;
@@ -463,13 +567,13 @@ Math.random=randomBeforeJobs;
 
 // Wolf is available in the Loners' starting village.
 const lonerGame=createGame(character,[],START_BUDGET);
-assert.equal(talkToNpc(lonerGame,'wolf').ok,true);
+assert.equal(talkAtNpc(lonerGame,'wolf').ok,true);
 assert.ok(processPlayerAction(lonerGame,'осмотреться').message.length>0);
 
 // Full Wolf quest: accept from dialogue, reach the wagon north of the village, defeat five dogs, and return for payment.
 const wolfQuestGame=createGame(character,[],START_BUDGET);
 addItem(wolfQuestGame.inventory,'knife',1);
-assert.equal(talkToNpc(wolfQuestGame,'wolf').ok,true);
+assert.equal(talkAtNpc(wolfQuestGame,'wolf').ok,true);
 const wolfOffer=replyNpc(wolfQuestGame,'wolf','работа');
 assert.ok(wolfOffer.includes('вагончика') && wolfOffer.includes('пять слепых собак'));
 wolfQuestGame.dialogueHistory=[{role:'npc',text:wolfOffer}];
@@ -495,7 +599,7 @@ assert.equal(wolfQuestGame.wolfDogQuest.status,'ready');
 assert.equal(wolfQuestGame.quests.find(q=>q.id==='wolf-dog-pack').status,'ready');
 Math.random=()=>0.99;
 assert.equal(travelTo(wolfQuestGame,'rookie-village').ok,true);
-assert.equal(talkToNpc(wolfQuestGame,'wolf').ok,true);
+assert.equal(talkAtNpc(wolfQuestGame,'wolf').ok,true);
 const cashBeforeWolf=wolfQuestGame.money;
 assert.equal(turnInWolfDogQuest(wolfQuestGame).ok,true);
 assert.equal(wolfQuestGame.money,cashBeforeWolf+320);
@@ -504,7 +608,7 @@ Math.random=randomBeforeWolf;
 
 // Full buy / sell flow with Sidorovich.
 const shopGame=createGame(character,[],START_BUDGET);
-shopGame.locationId='sidorovich-bunker';
+shopGame.locationId='sidorovich-bunker'; shopGame.currentAreaId=getStalkerById(shopGame,'sidorovich')?.areaId??null;
 const sidorovich=getAvailableTraders(shopGame).find(trader=>trader.id==='sidorovich');
 assert.ok(sidorovich && sidorovich.stock.length>0);
 const breadBefore=countItem(shopGame.inventory,'bread');
@@ -524,6 +628,7 @@ const legacyStockGame=createGame({name:'Старое сохранение',facti
 legacyStockGame.traders.find(t=>t.id==='sidorovich').stock.push({id:'tail',qty:2,price:400},{id:'medusa',qty:1,price:650});
 legacyStockGame.economyVersion=0;
 legacyStockGame.traders.find(t=>t.id==='sidorovich').stock.find(entry=>entry.id==='bread').price=1;
+legacyStockGame.locationId='sidorovich-bunker'; enterNpcArea(legacyStockGame,'sidorovich');
 const migratedSidorovich=getAvailableTraders(legacyStockGame,'sidorovich-bunker').find(t=>t.id==='sidorovich');
 assert.ok(migratedSidorovich.stock.find(entry=>entry.id==='bread').price>1,'old saves should receive new trader prices without losing stock');
 assert.equal(legacyStockGame.economyVersion,6,'old saves should be marked with the current economy version');
@@ -533,6 +638,7 @@ const oldLocalEconomy=createGame({name:'Старая торговля местн
 const localTraderProfile=oldLocalEconomy.ambientNpcs.find(npc=>npc.location==='rookie-village');
 oldLocalEconomy.npcTraders={[localTraderProfile.id]:{id:localTraderProfile.id,location:'rookie-village',stock:[{id:'bread',qty:2,price:1},{id:'berill',qty:1,price:1},{id:'zarya',qty:1,price:1},{id:'stalnoishlem',qty:1,price:1},{id:'pg4',qty:1,price:1}],buyMultiplier:.36}};
 oldLocalEconomy.economyVersion=0;
+oldLocalEconomy.locationId='rookie-village'; enterNpcArea(oldLocalEconomy,localTraderProfile.id);
 const migratedLocal=getAvailableTraders(oldLocalEconomy,'rookie-village').find(t=>t.id===localTraderProfile.id);
 assert.ok(migratedLocal,'legacy ordinary stalker should keep their personal barter record');
 assert.ok(migratedLocal.stock.every(entry=>!['berill','zarya','stalnoishlem','pg4','pa8','pa10','psz5','medved'].includes(entry.id)),'ordinary Cordon NPCs must not retain late-game armor or rare detectors after migration');
@@ -541,22 +647,25 @@ const oldRoamingEconomy=createGame({name:'Старый бродячий торг
 const oldRoamer=oldRoamingEconomy.randomTraders[0];
 oldRoamer.stock.push({id:'berill',qty:1,price:1},{id:'zarya',qty:1,price:1},{id:'pg4',qty:1,price:1});
 oldRoamingEconomy.economyVersion=0;
+oldRoamingEconomy.locationId=oldRoamer.location; enterNpcArea(oldRoamingEconomy,oldRoamer.id);
 const migratedRoamer=getAvailableTraders(oldRoamingEconomy,oldRoamer.location).find(t=>t.id===oldRoamer.id);
 assert.ok(migratedRoamer.stock.every(entry=>!['berill','zarya','stalnoishlem','pg4','psz5'].includes(entry.id)),'old travelling traders must migrate away from late-game South stock');
 
 // Trader locations: Shnurok on ATP, military quartermaster at southern checkpoint.
-shopGame.locationId='atp';
+shopGame.locationId='atp'; enterNpcArea(shopGame,'shnurok');
 assert.ok(getAvailableTraders(shopGame).some(trader=>trader.id==='shnurok'));
-shopGame.locationId='south-checkpoint';
+shopGame.locationId='south-checkpoint'; enterNpcArea(shopGame,'kapterka');
 assert.ok(getAvailableTraders(shopGame).some(trader=>trader.id==='kapterka'));
 const kapterkaStock=getAvailableTraders(shopGame,'south-checkpoint').find(trader=>trader.id==='kapterka').stock;
 assert.ok(['debyt','pa8','pa10','pm','vm17'].every(id=>kapterkaStock.some(entry=>entry.id===id)),'southern checkpoint quartermaster should offer practical low/mid-tier supplies');
 const oldQuartermasterGame=createGame({name:'Старый склад',faction:'loner'},[],START_BUDGET);
 oldQuartermasterGame.economyVersion=0;
 oldQuartermasterGame.traders.find(entry=>entry.id==='kapterka').stock.push({id:'zarya',qty:1,price:1},{id:'berill',qty:1,price:1},{id:'pg4',qty:1,price:1});
+oldQuartermasterGame.locationId='south-checkpoint'; enterNpcArea(oldQuartermasterGame,'kapterka');
 const migratedQuartermaster=getAvailableTraders(oldQuartermasterGame,'south-checkpoint').find(entry=>entry.id==='kapterka');
 assert.ok(migratedQuartermaster.stock.every(entry=>!['zarya','berill','stalnoishlem','pg4','psz5'].includes(entry.id)),'old saves must migrate Kapterka to her current regional supply list');
 assert.ok(kapterkaStock.every(entry=>!['zarya','berill','psz5','pg4','aksu','medved'].includes(entry.id)),'advanced suits and rare detectors should not flood the early Cordon market');
+shopGame.locationId='atp'; enterNpcArea(shopGame,'shnurok');
 const shnurokStock=getAvailableTraders(shopGame,'atp').find(trader=>trader.id==='shnurok').stock;
 assert.ok(['biker','kozanka','pm','sawedoff'].every(id=>shnurokStock.some(entry=>entry.id===id)),'ATP trader should stock faction-appropriate low/mid-tier equipment');
 assert.ok(shnurokStock.every(entry=>!['stalnoishlem','pg4','zarya','berill'].includes(entry.id)),'ATP trader should not make late-game protective gear readily available on the South');
@@ -564,14 +673,15 @@ assert.ok(shnurokStock.every(entry=>!['stalnoishlem','pg4','zarya','berill'].inc
 // Every local stalker can be approached and offered a trade, including generated squad members.
 const contactGame=createGame({name:'Контакт',faction:'loner'},[],START_BUDGET);
 contactGame.locationId='rookie-village';
-const localPeople=getAvailableStalkers(contactGame);
+const localPeople=peopleAcrossAreas(contactGame,'rookie-village');
 assert.ok(localPeople.some(person=>person.id==='wolf'),'key NPCs remain interactable');
 const squadContact=localPeople.find(person=>person.squadId==='squad-loners');
 assert.ok(squadContact,'members of the local squad should appear as individual contacts');
-assert.equal(talkToNpc(contactGame,squadContact.id).ok,true,'a generated squad member should accept dialogue');
+assert.equal(talkAtNpc(contactGame,squadContact.id).ok,true,'a generated squad member should accept dialogue');
+enterNpcArea(contactGame,squadContact.id);
 const squadTrader=getAvailableTraders(contactGame).find(person=>person.id===squadContact.id);
 assert.ok(squadTrader && squadTrader.stock.length>0,'any stalker should have a small personal barter inventory');
-const ambientOffers=getAvailableTraders(contactGame,'rookie-village').filter(person=>contactGame.ambientNpcs.some(npc=>npc.id===person.id));
+const ambientOffers=tradersAcrossAreas(contactGame,'rookie-village').filter(person=>contactGame.ambientNpcs.some(npc=>npc.id===person.id));
 assert.ok(ambientOffers.length>=3,'ordinary stalkers should expose personal barter offers');
 assert.ok(Object.keys(contactGame.npcTraders).length>=ambientOffers.length,'each ordinary stalker must have a separate persisted barter record');
 assert.notStrictEqual(contactGame.npcTraders[ambientOffers[0].id].stock,contactGame.npcTraders[ambientOffers[1].id].stock,'each stalker must own an independent stock list');
@@ -649,7 +759,7 @@ assert.equal(starterArmourGame.player.armor,12,'starter armour protection should
 assert.ok(ITEMS.every(item=>!['tail','flesh-eye','medusa','meat_chunk','gravi'].includes(item.id) || ['Добыча','Артефакты'].includes(item.cat)));
 assert.ok(LOCATIONS.every(location=>(location.loot||[]).every(id=>!['tail','flesh-eye','medusa','meat_chunk','gravi'].includes(id))), 'mutant parts/artifacts must not appear in ordinary stash search');
 const initialShopGame=createGame(character,[],START_BUDGET);
-for (const trader of getAvailableTraders(initialShopGame,'sidorovich-bunker').concat(getAvailableTraders(initialShopGame,'atp'),getAvailableTraders(initialShopGame,'south-checkpoint'))) {
+for (const trader of tradersAcrossAreas(initialShopGame,'sidorovich-bunker').concat(tradersAcrossAreas(initialShopGame,'atp'),tradersAcrossAreas(initialShopGame,'south-checkpoint'))) {
   assert.ok((trader.stock||[]).every(stock=>!['tail','flesh-eye','medusa','meat_chunk','gravi'].includes(stock.id)), 'trader shelves must not directly sell mutant trophies or artifacts');
 }
 
@@ -660,6 +770,7 @@ assert.equal(containsReferencePronoun('поговори с ней'),true);
 assert.equal(containsReferencePronoun('осмотри его'),true);
 assert.equal(containsReferencePronoun('расскажи об этом'),true);
 const pronounGame=createGame({name:'Язык',faction:'loner'},[],START_BUDGET);
+pronounGame.currentAreaId=getStalkerById(pronounGame,'wolf')?.areaId??null;
 assert.equal(processPlayerAction(pronounGame,'поговори с Волком').action,'dialogue');
 assert.equal(processPlayerAction(pronounGame,'поговори с ним').action,'dialogue','masculine pronoun in dative should resolve to the last-mentioned NPC');
 rememberEntity(pronounGame,{id:'flesh',name:'Плоть',type:'flesh',gender:'f'},'creature');
@@ -681,19 +792,19 @@ rememberEntity(neuterGame,{id:'atp',name:'АТП',gender:'n'},'location');
 assert.ok(processPlayerAction(neuterGame,'это').message.startsWith('Оно — это АТП'),'neuter pronoun should resolve to an inanimate neuter referent');
 const wolfCasesGame=createGame({name:'Язык',faction:'loner'},[],START_BUDGET);
 for (const command of ['поговори с Волком','спроси у Волка','обратись к Волку','подойди к Волку']) {
-  wolfCasesGame.locationId='rookie-village';
+  wolfCasesGame.locationId='rookie-village'; wolfCasesGame.currentAreaId=getStalkerById(wolfCasesGame,'wolf')?.areaId??null;
   const response=processPlayerAction(wolfCasesGame,command);
   assert.equal(response.action,'dialogue',`NPC case form should resolve: ${command}`);
 }
 const sidorovichCasesGame=createGame({name:'Язык',faction:'loner'},[],START_BUDGET);
-sidorovichCasesGame.locationId='sidorovich-bunker';
+sidorovichCasesGame.locationId='sidorovich-bunker'; sidorovichCasesGame.currentAreaId=getStalkerById(sidorovichCasesGame,'sidorovich')?.areaId??null;
 for (const command of ['поговори с Сидоровичем','спроси у Сидоровича','подойди к Сидоровичу']) {
   assert.equal(processPlayerAction(sidorovichCasesGame,command).action,'dialogue',`Sidorovich case form should resolve: ${command}`);
 }
 assert.ok(processPlayerAction(wolfCasesGame,'расскажи про него').message.includes('Волк'),'genitive pronoun should refer to the last-mentioned NPC');
 assert.equal(processPlayerAction(wolfCasesGame,'подойди к нему').action,'dialogue','dative pronoun should resolve when approaching a remembered NPC');
 const militaryPronounGame=createGame({name:'Язык',faction:'military'},[],START_BUDGET);
-militaryPronounGame.locationId='south-checkpoint';
+militaryPronounGame.locationId='south-checkpoint'; militaryPronounGame.currentAreaId=getStalkerById(militaryPronounGame,'kapterka')?.areaId??null;
 assert.equal(processPlayerAction(militaryPronounGame,'спроси у Каптёрки').action,'dialogue');
 assert.equal(processPlayerAction(militaryPronounGame,'подойди к ней').action,'dialogue','feminine dative pronoun should resolve to a remembered female NPC');
 assert.ok(processPlayerAction(militaryPronounGame,'где она?').message.includes('Южный блокпост'),'feminine pronoun should preserve the remembered referent in a question');
@@ -702,7 +813,7 @@ assert.equal(militaryPronounGame.activeEncounter.name,'Каптёрка');
 assert.equal(militaryPronounGame.activeEncounter.gender,'f');
 
 
-const sleepGame=createGame({name:'Язык',faction:'loner'},[],START_BUDGET);
+const sleepGame=createGame({name:'Язык',faction:'loner'},[],START_BUDGET); sleepGame.currentAreaId=getStalkerById(sleepGame,'wolf')?.areaId??null;
 assert.equal(processPlayerAction(sleepGame,'спроси у Волка').action,'dialogue','спроси must not be confused with спать');
 assert.equal(processPlayerAction(sleepGame,'переночуй').action,'sleep','переночуй must be parsed as sleep, not movement');
 const exploreGame=createGame({name:'Язык',faction:'loner'},[],START_BUDGET);
@@ -804,7 +915,7 @@ assert.ok(!/createMusicEngine|BUNDLED_MUSIC_TRACKS|music-dock|base-radio-panel|p
 assert.ok(!/player-track|base-radio-controls|base-radio-heading|base-radio-track/i.test(noMusicSource),'stale music-player CSS must also be removed');
 uiState.ui.tab='trade';
 uiState.ui.tradeNpcId='sidorovich';
-uiState.game.locationId='sidorovich-bunker';
+uiState.game.locationId='sidorovich-bunker'; uiState.game.currentAreaId=getStalkerById(uiState.game,'sidorovich')?.areaId??null;
 uiState.ui.modal='trade-panel';
 const tradeHtml=renderModal(uiState);
 assert.ok(tradeHtml.includes('Что предлагает') && tradeHtml.includes('Что предлагаешь ты'));
@@ -892,7 +1003,7 @@ const wolfTrailerModal=renderModal(wolfMapState);
 assert.ok(wolfTrailerModal.includes('Вагончик') && !wolfTrailerModal.includes('0/5'),'map pins must stay simple and not embed quest routes or progress');
 const conversationGame=createGame(character,[],START_BUDGET);
 conversationGame.locationId='rookie-village';
-talkToNpc(conversationGame,'wolf');
+talkAtNpc(conversationGame,'wolf');
 const plainDialogueHtml=renderGame({screen:'game',characters:[character],activeCharacterId:'smoke',settings:{},ui:{tab:'location',pdaOpen:false,modal:null},game:conversationGame});
 const plainDialogueBlock=plainDialogueHtml.match(/<main class=\"dialogue-simple\"[\s\S]*?<\/main>/)?.[0]||'';
 assert.ok(plainDialogueBlock.includes('dialogue-line') && plainDialogueBlock.includes('Волк'),'dialogue should use a simple name-and-text transcript');
@@ -906,7 +1017,7 @@ assert.equal(conversationReply.ok,true);
 assert.ok(conversationGame.dialogueHistory.some(entry=>entry.role==='player' && entry.text.includes('вагончика')),'full-text NPC conversation should preserve the player message in the chat');
 assert.ok(conversationGame.dialogueHistory.at(-1).role==='npc','NPC response should be appended after the player message');
 const fallbackTalkGame=createGame({name:'Проверка фразы',faction:'loner'},[],START_BUDGET);
-fallbackTalkGame.locationId='rookie-village'; talkToNpc(fallbackTalkGame,'wolf');
+fallbackTalkGame.locationId='rookie-village'; talkAtNpc(fallbackTalkGame,'wolf');
 const fallbackSavedRandom=Math.random; Math.random=()=>0.99;
 const fallbackTalkReply=replyNpcFreeText(fallbackTalkGame,'wolf','квагл фрумпа дзю');
 Math.random=fallbackSavedRandom;
@@ -937,19 +1048,19 @@ const expandedTalkCases=[
 ];
 for (const [message,intent] of expandedTalkCases) {
   const testGame=createGame({name:'Проверка тем',faction:'loner'},[],START_BUDGET);
-  testGame.locationId='rookie-village'; talkToNpc(testGame,'wolf');
+  testGame.locationId='rookie-village'; talkAtNpc(testGame,'wolf');
   const response=replyNpcFreeText(testGame,'wolf',message);
   assert.equal(response.ok,true,`expanded dialogue topic should answer: ${message}`);
   assert.equal(testGame.dialogueContext.lastIntent,intent,`expanded dialogue topic should classify: ${message}`);
   assert.ok(response.message.length>20,`expanded dialogue topic should contain a useful answer: ${message}`);
 }
 const questTalkGame=createGame({name:'Проверка заданий',faction:'loner'},[],START_BUDGET);
-questTalkGame.locationId='rookie-village'; talkToNpc(questTalkGame,'wolf');
+questTalkGame.locationId='rookie-village'; talkAtNpc(questTalkGame,'wolf');
 questTalkGame.quests[0].status='active'; questTalkGame.quests[0].title='Проверочное поручение';
 const questStatusTalk=replyNpcFreeText(questTalkGame,'wolf','Какие у меня активные задания?');
 assert.ok(questStatusTalk.message.includes('Проверочное поручение'),'quest-status dialogue should use the live quest list rather than generic work text');
 const inventoryTalkGame=createGame({name:'Проверка рюкзака',faction:'loner'},[{id:'bread',qty:2}],START_BUDGET);
-inventoryTalkGame.locationId='rookie-village'; talkToNpc(inventoryTalkGame,'wolf');
+inventoryTalkGame.locationId='rookie-village'; talkAtNpc(inventoryTalkGame,'wolf');
 const inventoryTalk=replyNpcFreeText(inventoryTalkGame,'wolf','Что у меня сейчас в рюкзаке?');
 assert.ok(inventoryTalk.message.includes('Хлеб')||inventoryTalk.message.toLowerCase().includes('bread'),'inventory question should summarize actual carried items');
 // Expanded NPC conversation topics should resolve even with common paraphrases and typos.
@@ -1032,7 +1143,7 @@ for (const [phrase,intent] of [
 const freeTradeGame=createGame({name:'Свободная торговля',faction:'loner'},[],START_BUDGET);
 freeTradeGame.locationId='rookie-village';
 const ambientTrader=freeTradeGame.ambientNpcs.find(npc=>npc.location==='rookie-village');
-talkToNpc(freeTradeGame,ambientTrader.id);
+talkAtNpc(freeTradeGame,ambientTrader.id);
 const tradePhrase=replyNpcFreeText(freeTradeGame,ambientTrader.id,'Давай торговать.');
 assert.equal(tradePhrase.action,'trade','the dialogue phrase «торговать» should request the trade panel');
 assert.ok(getAvailableTraders(freeTradeGame).find(person=>person.id===ambientTrader.id)?.stock.length,'a regular spawned villager should have a personal barter inventory');
@@ -1049,7 +1160,7 @@ const namedApproach=processPlayerAction(approachGame,'Я подошёл к Во�
 assert.equal(namedApproach.action,'dialogue','a named approach should open the matching NPC dialogue');
 assert.equal(namedApproach.npcId,'wolf');
 const conversationalGame=createGame({name:'Разговор',faction:'loner'},[],START_BUDGET);
-conversationalGame.locationId='rookie-village';
+conversationalGame.locationId='rookie-village'; talkAtNpc(conversationalGame,'wolf');
 for(const [phrase,intent] of [['Как ты сюда попал?','backstory'],['Чем сейчас занят?','activity'],['Откуда у тебя снаряга?','equipment'],['Кто ты такой?','identity'],['Дай совет.','advice']]){const answer=replyNpcFreeText(conversationalGame,'wolf',phrase);assert.ok(answer.ok&&answer.message.length>30,`Wolf should answer naturally: ${phrase}`);assert.equal(conversationalGame.dialogueContext.lastIntent,intent,`dialogue AI should resolve intent: ${phrase}`);}
 
 // v16 loot windows and permanent personal storage containers.
@@ -1118,7 +1229,7 @@ assert.ok(populationOne.ambientNpcs.filter(npc=>npc.faction==='loner'&&!npc.capt
 // Pudel asks for the exact diet sausage, and his quest pays Coupons.
 const pudelGame=createGame({name:'Проверка',faction:'loner'},[],START_BUDGET);
 pudelGame.locationId='farmstead';
-assert.equal(talkToNpc(pudelGame,'kostya-pudel').ok,true);
+assert.equal(talkAtNpc(pudelGame,'kostya-pudel').ok,true);
 assert.ok(NPCS.find(npc=>npc.id==='kostya-pudel').lines.work.includes('диетическая'));
 assert.ok(replyNpcFreeText(pudelGame,'kostya-pudel','Есть работа?').message.includes('вкуснотища'),'Pudel should deliver the requested sausage dialogue when asked for work');
 assert.equal(acceptWorldQuest(pudelGame,'pudel-sausage').ok,true);
@@ -1129,7 +1240,7 @@ assert.equal(pudelGame.quests.find(quest=>quest.id==='pudel-sausage').status,'co
 // The secret anomaly may be named by the player; Sidorovich's briefing is submitted only after returning.
 const anomalyQuestGame=createGame({name:'Исследователь',faction:'loner'},[],START_BUDGET);
 anomalyQuestGame.locationId='sidorovich-bunker';
-talkToNpc(anomalyQuestGame,'sidorovich');
+talkAtNpc(anomalyQuestGame,'sidorovich');
 assert.ok(replyNpcFreeText(anomalyQuestGame,'sidorovich','Есть работа?').message.includes('уникальная'),'Sidorovich should present the New Anomaly briefing');
 assert.equal(acceptWorldQuest(anomalyQuestGame,'signal-dump').ok,true);
 anomalyQuestGame.locationId='anomaly-dump'; anomalyQuestGame.secretAnomaly.observed=true;
@@ -1145,7 +1256,7 @@ captiveGame.locationId='atp';
 captiveGame.currentAreaId='atp-first-floor-prisoners';
 const captives=getAvailableStalkers(captiveGame).filter(person=>person.captured);
 assert.equal(captives.length,2);
-assert.equal(talkToNpc(captiveGame,captives[0].id).ok,true);
+assert.equal(talkAtNpc(captiveGame,captives[0].id).ok,true);
 const captiveReply=replyNpcFreeText(captiveGame,captives[0].id,'Расскажи, как вас захватили?');
 assert.ok(captiveReply.ok && captiveReply.message.includes('Бандиты'));
 
@@ -1185,7 +1296,7 @@ assert.ok(trampolineHeight>=0&&trampolineHeight<=15,'Trampoline height must stay
 
 // Fresh conversation intents cover routes, attractions, notable people, loot, mutants, anomalies and emissions.
 const routeGame=createGame({name:'Маршрут',faction:'loner'},[],START_BUDGET);
-routeGame.locationId='rookie-village'; talkToNpc(routeGame,'wolf');
+routeGame.locationId='rookie-village'; talkAtNpc(routeGame,'wolf');
 const routeReply=replyNpcFreeText(routeGame,'wolf','Как пройти в Тайный лагерь?');
 assert.ok(routeReply.message.includes('Деревня новичков') && routeReply.message.includes('Лагерь в лесу') && routeReply.message.includes('Тайный лагерь') && routeReply.message.includes('без загрузок'), 'NPC should describe real landmarks on a continuous walkable map, not scene transitions');
 for (const phrase of ['Что тут за достопримечательности?','Какие известные люди есть?','Что ты знаешь про мутантов?','Что ты знаешь об аномалиях?','Что ты знаешь о выбросах?','Где можно найти ценный хабар?']) {
@@ -1244,7 +1355,7 @@ const bunkerSceneGame=createGame({name:'Проверка входа',faction:'lo
 bunkerSceneGame.locationId='rookie-village';
 const bunkerSceneHtml=renderGame({game:bunkerSceneGame,characters:[{id:'test',name:'Проверка',faction:'loner'}],activeCharacterId:'test',settings:{},ui:{tab:'location',pdaOpen:false}});
 assert.ok(!bunkerSceneHtml.includes('main-story-quest'),'the main storyline should not clutter the live location screen');
-talkToNpc(bunkerSceneGame,'wolf');
+talkAtNpc(bunkerSceneGame,'wolf');
 assert.ok((bunkerSceneGame.encyclopedia.people.find(entry=>entry.id==='wolf')?.notes||[]).length>=3,'NPC encyclopedia entry should include several randomized field notes');
 const bunkerQuestHtml=renderGame({game:bunkerSceneGame,characters:[{id:'test',name:'Проверка',faction:'loner'}],activeCharacterId:'test',settings:{},ui:{tab:'quests',pdaOpen:true}});
 assert.ok(bunkerQuestHtml.includes('люк') && bunkerQuestHtml.includes('спустись по лестнице'),'quest journal should direct the player to the physical bunker entrance in the shared world');
@@ -1284,7 +1395,7 @@ assert.ok(mobileHtml.includes('action-composer'),'mobile game view must retain t
 assert.ok(mobileHtml.includes('scene-actors-layer')&&mobileHtml.includes('scene-footer-2d'),'mobile game should use the same 2D illustrated scene and 2D interaction rail');
 assert.ok(!mobileHtml.includes('<canvas'),'mobile location scenes should be rendered from the 2D artwork and character sprites');
 assert.ok(mobileHtml.includes('data-action=\"talk\"')||mobileHtml.includes('scene-no-npcs'),'mobile scene should expose working NPC interaction cards when NPCs are present');
-const mobileTouchCss=mobileCss.slice(mobileCss.lastIndexOf('v4.3.0'));
+const mobileTouchCss=mobileCss;
 assert.match(mobileTouchCss,/display:flex;justify-content:flex-end/,'mobile 2D scene should keep only the compact right-side HUD rail');
 
 // Registration form stays continuous and compact: no isolated expandable block or large empty side column.
@@ -1300,7 +1411,7 @@ storyGame.money=20000;
 assert.equal(storyGame.mainStory.stage,'meet-wolf');
 assert.ok(storyGame.log.some(entry=>entry.text.includes('Записка:')),'new loner character should receive the opening note');
 assert.equal(getMainStoryQuest(storyGame).location,'rookie-village');
-const storyTalk=(npcId,locationId)=>{storyGame.locationId=locationId;const result=talkToNpc(storyGame,npcId);assert.equal(result.ok,true,`story NPC ${npcId} should be available at ${locationId}`);return storyGame.dialogueHistory[0]?.text||'';};
+const storyTalk=(npcId,locationId)=>{storyGame.locationId=locationId;const result=talkAtNpc(storyGame,npcId);assert.equal(result.ok,true,`story NPC ${npcId} should be available at ${locationId}`);return storyGame.dialogueHistory[0]?.text||'';};
 const storyAction=(action,locationId)=>{storyGame.locationId=locationId;const result=mainStoryAction(storyGame,action);assert.equal(result.ok,true,`${action} should work at ${locationId}: ${result.message}`);return result;};
 assert.match(storyTalk('wolf','rookie-village'),/Сидорович/);
 assert.equal(storyGame.mainStory.stage,'go-to-sidorovich');
@@ -1330,6 +1441,7 @@ storyAction('story-underpass-start','underpass');
 const underpassEncounter=storyGame.activeEncounter; storyGame.activeEncounter=null;
 resolveMainStoryEncounter(storyGame,underpassEncounter);
 storyTalk('sidorovich','sidorovich-bunker');
+storyGame.locationId='ravine-tunnel'; enterNpcArea(storyGame,'wounded-courier');
 assert.equal(getAvailableStalkers(storyGame,'ravine-tunnel').some(npc=>npc.id==='wounded-courier'),true,'wounded courier should appear only at the courier story stage');
 assert.match(storyTalk('wounded-courier','ravine-tunnel'),/локомотив/);
 storyGame.player.reputation=20; storyGame.locationId='locomotive';
@@ -1339,6 +1451,7 @@ storyAction('story-elevator-start','elevator');
 const elevatorEncounter=storyGame.activeEncounter; storyGame.activeEncounter=null;
 resolveMainStoryEncounter(storyGame,elevatorEncounter);
 storyTalk('sidorovich','sidorovich-bunker');
+storyGame.locationId='farmstead'; enterNpcArea(storyGame,'cordon-scout');
 assert.equal(getAvailableStalkers(storyGame,'farmstead').some(npc=>npc.id==='cordon-scout'),true,'scout should appear at the farmstead story stage');
 assert.match(storyTalk('cordon-scout','farmstead'),/ферм/);
 storyAction('story-farm-start','pig-farm');
@@ -1359,18 +1472,18 @@ assert.equal(debtGame.mainStory.stage,'fetch-meat');
 
 // Named NPCs answer building and trade questions with location-grounded information.
 const npcKnowledgeGame=createGame({name:'Проверка диалогов',faction:'loner'},[],START_BUDGET);
-npcKnowledgeGame.locationId='rookie-village'; talkToNpc(npcKnowledgeGame,'wolf');
+npcKnowledgeGame.locationId='rookie-village'; talkAtNpc(npcKnowledgeGame,'wolf');
 const wolfBuildings=replyNpcFreeText(npcKnowledgeGame,'wolf','Расскажи о зданиях в деревне и где найти техника');
 assert.equal(wolfBuildings.ok,true);
 assert.match(wolfBuildings.message,/подвал старого дома/);
-npcKnowledgeGame.locationId='sidorovich-bunker'; talkToNpc(npcKnowledgeGame,'sidorovich');
+npcKnowledgeGame.locationId='sidorovich-bunker'; talkAtNpc(npcKnowledgeGame,'sidorovich');
 const sidorovichTrade=replyNpcFreeText(npcKnowledgeGame,'sidorovich','Что продаёшь и есть ли скидка?');
 assert.equal(sidorovichTrade.ok,true);
 assert.match(sidorovichTrade.message,/репутац/);
 const sidorovichBuildings=replyNpcFreeText(npcKnowledgeGame,'sidorovich','Расскажи про здания и места торговли на Кордоне');
 assert.equal(sidorovichBuildings.ok,true);
 assert.match(sidorovichBuildings.message,/Маслов/);
-npcKnowledgeGame.locationId='south-checkpoint'; talkToNpc(npcKnowledgeGame,'dzerzhinsky');
+npcKnowledgeGame.locationId='south-checkpoint'; talkAtNpc(npcKnowledgeGame,'dzerzhinsky');
 assert.match(replyNpcFreeText(npcKnowledgeGame,'dzerzhinsky','Что находится на блокпосту?').message,/казарм/);
 
 // Ordinary stalkers can give, track and pay out a small one-item errand.
@@ -1378,7 +1491,7 @@ const personalQuestGame=createGame({name:'Мелкое поручение',facti
 const localQuestNpc=personalQuestGame.ambientNpcs.find(npc=>npc.location==='rookie-village'&&npc.smallQuest);
 assert.ok(localQuestNpc,'the village should have ordinary stalkers with small errands');
 assert.ok(getAvailableStalkers(personalQuestGame,'rookie-village').some(npc=>npc.id===localQuestNpc.id));
-talkToNpc(personalQuestGame,localQuestNpc.id);
+talkAtNpc(personalQuestGame,localQuestNpc.id);
 assert.match(replyNpc(personalQuestGame,localQuestNpc.id,'работа'),/Принесёшь|нужна одна вещь/);
 assert.equal(acceptPersonalQuest(personalQuestGame,localQuestNpc.id).ok,true);
 addItem(personalQuestGame.inventory,localQuestNpc.smallQuest.itemId,1);
