@@ -1,9 +1,9 @@
 {
   "name": "stalker-cordon-pda-prototype",
-  "version": "4.6.2",
+  "version": "4.6.3",
   "private": true,
   "type": "module",
-  "description": "STALKER Cordon browser RPG v4.6.2 with restored illustrated 2D scenes, NPC sprites, text/PDA route navigation and Supabase server lobby, persistent GM narration, roaming NPCs and mobile/PC controls",
+  "description": "STALKER Cordon browser RPG v4.6.3 with restored illustrated 2D scenes, NPC sprites, text/PDA route navigation and Supabase server lobby, persistent GM narration, roaming NPCs and mobile/PC controls",
   "scripts": {
     "test": "node tests/startup-test.mjs && node tests/online-test.mjs && node tests/smoke-test.mjs"
   },

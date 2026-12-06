@@ -28,6 +28,7 @@ state.ui = { ...(state.ui||{}), tab:'location', pdaOpen:false, modal:null, notif
 let previousScreen = 'menu';
 let toastTimer = null;
 let movementTimer = null;
+let onlineRefreshTimer = null;
 let movementVector = { x: 0, y: 0 };
 let movementSaveCounter = 0;
 const soundEngine = createSoundEngine(() => state.settings || {});
@@ -73,6 +74,60 @@ function toast(message, kind='info') {
   el.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(()=>el.classList.remove('show'), 2800);
+}
+
+async function joinGameServer(server) {
+  const character=state.characters.find(entry=>entry.id===state.activeCharacterId) || state.characters[0] || null;
+  const playerId=state.online.playerId || globalThis.crypto?.randomUUID?.() || `player-${Date.now()}-${Math.random().toString(36).slice(2,8)}`;
+  const initialPosition=state.game?.player?.scenePosition||character?.game?.player?.scenePosition||{x:12,y:0};
+  const player={
+    player_id:playerId,
+    player_name:character?.name||'Гость',
+    character_name:character?.name||'Гость',
+    faction:character?.faction||'loner',
+    location_id:state.game?.locationId||character?.game?.locationId||null,
+    current_area_id:state.game?.currentAreaId||character?.game?.currentAreaId||null,
+    scene_x:Number(initialPosition.x??12),
+    scene_y:Number(initialPosition.y??0)
+  };
+  const joined=await joinOnlineServer(server.id,player,{
+    onPlayersChanged:players=>{
+      state.online.players=players;
+      if(state.screen==='online'||state.screen==='game') render();
+    },
+    onChatMessage:message=>{
+      const list=state.online.chat||[];
+      if(!list.some(entry=>entry.id===message.id)) state.online.chat=[...list,message].slice(-120);
+      if(state.screen==='online'||(state.screen==='game'&&(state.ui.pdaOpen||state.ui.tab==='location'))) render();
+    }
+  });
+  state.online.playerId=joined.playerId;
+  state.online.currentServer=server;
+  state.online.players=joined.players;
+  state.online.chat=joined.chat||[];
+  state.online.connected=true;
+  state.online.status=`Ты на сервере «${server.name}».`;
+  state.online.error='';
+  return joined;
+}
+
+function startOnlineServerRefresh() {
+  if (onlineRefreshTimer) clearInterval(onlineRefreshTimer);
+  onlineRefreshTimer = setInterval(async () => {
+    if (state.screen !== 'online' || !state.online?.connected) return;
+    try {
+      state.online.servers = await refreshOnlineServers();
+      if (state.screen === 'online' && !['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) render();
+    } catch (error) {
+      state.online.error = error?.message || 'Не удалось обновить список серверов.';
+      if (state.screen === 'online' && !['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) render();
+    }
+  }, 20000);
+}
+
+function stopOnlineServerRefresh() {
+  if (onlineRefreshTimer) clearInterval(onlineRefreshTimer);
+  onlineRefreshTimer = null;
 }
 
 function ensureEquipmentSlots(game) {
@@ -469,6 +524,7 @@ root.addEventListener('click', (event) => {
 
   if (action==='online-open') {
     previousScreen=state.screen; state.screen='online'; state.ui.modal=null;
+    startOnlineServerRefresh();
     state.online.configured=isDefaultOnlineConfigured(); render();
     if (state.online.configured && !state.online.connected && !state.online.connecting) {
       state.online.connecting=true; state.online.status='Автоматически подключаюсь к игровому серверу…'; state.online.error=''; render();
@@ -485,7 +541,7 @@ root.addEventListener('click', (event) => {
     }
     return;
   }
-  if (action==='online-back') { state.screen=previousScreen==='online'?'menu':(previousScreen||'menu'); render(); persist(); return; }
+  if (action==='online-back') { stopOnlineServerRefresh(); state.screen=previousScreen==='online'?'menu':(previousScreen||'menu'); render(); persist(); return; }
   if (action==='online-connect') {
     state.online.error=''; state.online.connecting=!state.online.connected;
     state.online.status=state.online.connected?'Обновляю список серверов…':'Подключаюсь к игровому серверу…'; render();
@@ -511,7 +567,9 @@ root.addEventListener('click', (event) => {
       state.online.error=''; state.online.status='Создаю сервер…'; render();
       const character=state.characters.find(entry=>entry.id===state.activeCharacterId);
       const server=await createOnlineServer({name,region,ownerName:character?.name||'Сталкер'});
-      state.online.servers=await refreshOnlineServers(); state.online.status=`Сервер «${server.name}» создан.`;
+      await joinGameServer(server);
+      state.online.servers=await refreshOnlineServers();
+      state.online.status=`Сервер «${server.name}» создан. Ты автоматически подключён.`;
       state.online.error='';
     } catch(error) { state.online.error=error?.message||'Не удалось создать сервер.'; state.online.status=''; }
       render(); persist();
@@ -520,18 +578,11 @@ root.addEventListener('click', (event) => {
   if (action==='online-join') {
     const server=state.online.servers.find(entry=>entry.id===id);
     if (!server) { state.online.error='Сервер не найден в списке.'; return render(); }
+    if (Number(server.onlinePlayers||0)>=Number(server.maxPlayers||16)) { state.online.error='На сервере нет свободных мест.'; return render(); }
     (async()=>{ try {
       state.online.error=''; state.online.status=`Подключение к «${server.name}»…`; render();
-      const character=state.characters.find(entry=>entry.id===state.activeCharacterId) || state.characters[0] || null;
-      const playerId=state.online.playerId || globalThis.crypto?.randomUUID?.() || `player-${Date.now()}-${Math.random().toString(36).slice(2,8)}`;
-      const initialPosition=state.game?.player?.scenePosition||character?.game?.player?.scenePosition||{x:12,y:0};
-      const player={player_id:playerId,player_name:character?.name||'Гость',character_name:character?.name||'Гость',faction:character?.faction||'loner',location_id:state.game?.locationId||character?.game?.locationId||null,current_area_id:state.game?.currentAreaId||character?.game?.currentAreaId||null,scene_x:Number(initialPosition.x??12),scene_y:Number(initialPosition.y??0)};
-      const joined=await joinOnlineServer(server.id,player,{
-        onPlayersChanged:players=>{state.online.players=players;if(state.screen==='online'||state.screen==='game')render();},
-        onChatMessage:message=>{const list=state.online.chat||[];if(!list.some(entry=>entry.id===message.id)){state.online.chat=[...list,message].slice(-120);}if(state.screen==='online'||(state.screen==='game'&&(state.ui.pdaOpen||state.ui.tab==='location')))render();}
-      });
-      state.online.playerId=joined.playerId; state.online.currentServer=server;
-      state.online.players=joined.players; state.online.chat=joined.chat||[]; state.online.connected=true; state.online.status=`Ты на сервере «${server.name}».`; state.online.error='';
+      await joinGameServer(server);
+      state.online.servers=await refreshOnlineServers();
       persist(); render();
     } catch(error) { state.online.error=error?.message||'Не удалось войти на сервер.'; state.online.status=''; render(); }
     })(); return;
@@ -540,6 +591,7 @@ root.addEventListener('click', (event) => {
     (async()=>{await leaveOnlineServer();state.online.currentServer=null;state.online.players=[];state.online.status='Ты покинул сервер.';render();persist();})(); return;
   }
   if (action==='online-disconnect') {
+    stopOnlineServerRefresh();
     (async()=>{await disconnectSupabase();state.online.currentServer=null;state.online.players=[];state.online.connected=false;state.online.servers=[];state.online.chat=[];state.online.status='Отключено от Supabase.';render();persist();})(); return;
   }
   if (action==='play') return setScreen('characters');
@@ -1014,7 +1066,9 @@ root.addEventListener('submit', (event) => {
       state.online.error=''; state.online.status='Создаю сервер…'; render();
       const character=state.characters.find(entry=>entry.id===state.activeCharacterId);
       const server=await createOnlineServer({name,region,ownerName:character?.name||'Сталкер'});
-      state.online.servers=await refreshOnlineServers(); state.online.status=`Сервер «${server.name}» создан.`;
+      await joinGameServer(server);
+      state.online.servers=await refreshOnlineServers();
+      state.online.status=`Сервер «${server.name}» создан. Ты автоматически подключён.`;
       state.online.error='';
     } catch(error) { state.online.error=error?.message||'Не удалось создать сервер.'; state.online.status=''; }
       render(); persist();
@@ -1067,6 +1121,6 @@ setInterval(()=>{
   updateClockDisplays();
 },15000);
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=4620').catch(()=>{}));
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=4631').catch(()=>{}));
 }
 render();

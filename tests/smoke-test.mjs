@@ -417,11 +417,11 @@ for (const faction of FACTIONS) {
 
 // Starter economy supports a practical multi-item kit and distinct leather jacket/cosukha art.
 assert.equal(START_BUDGET,5000,'starting budget should allow one practical faction kit without funding an advanced loadout');
-assert.ok(fs.readFileSync(new URL('../src/main.js',import.meta.url),'utf8').includes("sw.js?v=4620"),'service worker registration URL should refresh with the release');
+assert.ok(fs.readFileSync(new URL('../src/main.js',import.meta.url),'utf8').includes("sw.js?v=4631"),'service worker registration URL should refresh with the release');
 const mainModuleSource=fs.readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
 const serviceWorkerSource=fs.readFileSync(new URL('../sw.js',import.meta.url),'utf8');
 assert.ok(!serviceWorkerSource.includes('bundled-music')&&!serviceWorkerSource.includes('radio-stations')&&!serviceWorkerSource.includes('music-archive'),'music and radio modules must be completely removed from the offline shell');
-assert.ok(serviceWorkerSource.includes('cordon-pda-v4620-no-player-credentials'),'service worker cache name should identify the no-player-config release');
+assert.ok(serviceWorkerSource.includes('cordon-pda-v4631-supabase-live'),'service worker cache name should identify the no-player-config release');
 assert.ok(serviceWorkerSource.includes('./src/config/online-config.js'),'offline shell should cache the one-time online deployment config');
 const swUrl=new URL('../sw.js',import.meta.url);
 const precachePaths=[...serviceWorkerSource.matchAll(/\"(\.\/[^\"]+)\"/g)].map(match=>match[1]);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { validateSupabaseConfig, validateChatText, isDefaultOnlineConfigured } from '../src/systems/online.js';
+import { ONLINE_CONFIG } from '../src/config/online-config.js';
 import { renderOnline } from '../src/ui/views.js';
 
 assert.equal(validateSupabaseConfig('https://example.supabase.co', 'sb_publishable_123456789012345678901234'), null,
@@ -23,12 +24,15 @@ assert.match(validateChatText('x'.repeat(241)), /240 символов/i);
 const sql = fs.readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8');
 for (const required of [
   'public.game_servers', 'public.online_profiles', 'public.game_chat_messages',
-  'public.set_online_context', 'public.send_game_chat',
+  'public.set_online_context', 'public.send_game_chat', 'public.list_game_servers',
+  'public.heartbeat_online_profile', 'public.leave_online_server',
   'Cordon players can receive server presence', 'Cordon players can publish server presence',
   'Players read chat visible to their profile', 'alter publication supabase_realtime add table public.game_chat_messages'
 ]) assert.ok(sql.includes(required), `Supabase schema must include ${required}`);
 assert.match(sql, /enable row level security/i, 'all online tables must use RLS');
 assert.doesNotMatch(sql, /sb_secret_[A-Za-z0-9]{12,}/i, 'the schema must not contain an actual secret-key value');
+assert.doesNotMatch(sql, /alter\s+table\s+realtime\.messages\s+enable\s+row\s+level\s+security/i, 'the project schema must not try to alter Supabase-owned realtime.messages');
+assert.match(sql, /No direct stash table access/, 'stash table access must stay denied outside the checked RPCs');
 
 const main = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
 const views = fs.readFileSync(new URL('../src/ui/views.js', import.meta.url), 'utf8');
@@ -36,15 +40,29 @@ assert.match(main, /disconnectSupabase/, 'the game must fully disconnect from Su
 assert.match(main, /scene_x:/, 'the game must publish the player’s 2D x position');
 assert.match(main, /joined\.chat/, 'the game must load persistent chat history on join');
 assert.match(views, /scene-actor-online/, 'online players must appear in the 2D scene');
-assert.match(views, /сохраняемый чат/i, 'the online screen must describe persistent chat');
+assert.match(views, /постоянный радиоэфир/i, 'the online screen must describe persistent radio chat');
 console.log('Supabase online tests passed.');
 
-assert.equal(isDefaultOnlineConfigured(), false, 'this archive must not pretend a hosted project was provisioned');
-const onlineMarkup = renderOnline({ online: { configured:false, connected:false, connecting:false, servers:[], players:[], chat:[], error:'', status:'' } });
+assert.equal(isDefaultOnlineConfigured(), true, 'the shared Supabase project must be configured in the release build');
+assert.equal(ONLINE_CONFIG.projectUrl, 'https://upukrvyqihgefjzipvnj.supabase.co');
+assert.match(ONLINE_CONFIG.publishableKey, /^sb_publishable_/);
+assert.doesNotMatch(ONLINE_CONFIG.publishableKey, /secret|service_role/i);
+const onlineMarkup = renderOnline({ online: { configured:true, connected:false, connecting:false, servers:[], players:[], chat:[], error:'', status:'' } });
 assert.ok(!onlineMarkup.includes('supabase-url') && !onlineMarkup.includes('supabase-anon-key'), 'players must not be asked to enter Supabase URL or key');
 assert.ok(onlineMarkup.includes('Игроку не нужно вводить адреса или ключи'), 'online screen must explain automatic shared-backend connection');
-assert.ok(onlineMarkup.includes('Общий сервер ещё не размещён'), 'unconfigured deployment must show a truthful setup notice');
+assert.ok(onlineMarkup.includes('Игроку не нужно вводить адреса или ключи'), 'online screen must explain automatic shared-backend connection');
+assert.ok(onlineMarkup.includes('АВТОПОДКЛЮЧЕНИЕ'), 'online screen must show that the shared project is preconfigured');
 const mainWithoutPlayerConfig = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
 assert.ok(!mainWithoutPlayerConfig.includes('state.settings.supabaseUrl='), "the player local save must not store project URLs");
 assert.ok(!mainWithoutPlayerConfig.includes('state.settings.supabaseAnonKey='), "the player local save must not store API keys");
+assert.match(mainWithoutPlayerConfig, /await joinGameServer\(server\)/, 'new server owner should join their server automatically');
+const createFormHandler = mainWithoutPlayerConfig.match(/if \(event\.target\.id==='online-create-form'\)[\s\S]*?(?=\n  if \()/)?.[0] || '';
+assert.match(createFormHandler, /await joinGameServer\(server\)/, 'the actual create form submission must auto-join the owner');
+assert.match(mainWithoutPlayerConfig, /startOnlineServerRefresh/, 'the lobby should refresh online room counts automatically');
+const onlineModule = fs.readFileSync(new URL('../src/systems/online.js', import.meta.url), 'utf8');
+assert.match(onlineModule, /heartbeat_online_profile/, 'online profiles must be kept fresh');
+assert.match(onlineModule, /@supabase\/supabase-js@2\.120\.0/, 'the Supabase client import must be pinned to an exact version');
+assert.match(onlineModule, /rpc\('list_game_servers'\)/, 'the server list must include live population counts');
+assert.match(onlineModule, /rpc\('leave_online_server'\)/, 'leaving must immediately release the room slot');
+assert.match(mainWithoutPlayerConfig, /await joinGameServer\(server\)/, 'server creator must join after the actual form submission too');
 console.log('No-player-configuration tests passed.');

@@ -1,45 +1,49 @@
-# STALKER Cordon v4.6.2 — 2D edition with one-time online configuration
+# STALKER Cordon v4.6.3 — 2D Online
 
-This build keeps the 2D game and the Supabase online client. **Players do not enter a Project URL or API key.** The game automatically connects to one shared backend configured once by the build owner.
+This release uses the existing **StalkerTRP** Supabase project as the shared online backend. The project URL and public publishable key are included in `src/config/online-config.js`; players never paste connection details.
 
-## Current state of this ZIP
+## Player flow
 
-The included `src/config/online-config.js` intentionally has blank values because no hosted Supabase project has been provisioned for this game. This archive therefore does **not** contain a live public server. The online screen reports this clearly and does not pretend that multiplayer is connected. Once the owner configures a real project and republishes the build, all players can open Online / Servers and create or join rooms without entering credentials.
+1. Open **Онлайн / серверы**.
+2. The game signs in with a temporary anonymous Supabase identity and loads the room list.
+3. Press **Создать сервер** or join an available room.
+4. When a room is created, its owner is joined automatically.
 
-## One-time setup by the build owner
+The room browser refreshes every 20 seconds while open. It shows active player counts, blocks rooms already at capacity, and checks capacity again inside PostgreSQL when a player joins. Online profiles heartbeat every 30 seconds; leaving a room releases the slot immediately, while crashed tabs expire from the count after 90 seconds.
 
-1. Create one Supabase project in the owner’s Dashboard.
-2. Copy the Project URL and a **Publishable key** (or legacy public `anon` key).
-3. Put those public client values into `src/config/online-config.js`:
+## Supabase project
 
-```js
-export const ONLINE_CONFIG = Object.freeze({
-  projectUrl: 'https://YOUR-PROJECT.supabase.co',
-  publishableKey: 'sb_publishable_YOUR_PUBLIC_KEY'
-});
-```
+- Project: `StalkerTRP`
+- Project ref: `upukrvyqihgefjzipvnj`
+- Region: `eu-west-1`
+- Project URL: configured in the build
+- Client credential: a Supabase **publishable** key, designed for public browser apps
 
-4. Run the entire `supabase/schema.sql` in the project’s SQL Editor.
-5. Enable **Authentication → Sign In / Providers → Anonymous Sign-Ins**.
-6. Turn **Realtime → Settings → Allow public access** OFF.
-7. Publish the updated game over HTTPS.
+Never place a Supabase secret key, `service_role` key, or database password in browser code. Authorization is enforced with RLS and authenticated RPC functions.
 
-Never put `sb_secret_...`, `service_role`, or a database password in the browser build. The publishable key is designed for public clients and must be constrained by RLS.
+The live project has the game tables, RLS policies, server room capacity/heartbeat RPCs, secure stash RPCs, private server Presence policies, and persistent chat. The two online migrations are mirrored in `supabase/migrations/`; the full reproducible schema is `supabase/schema.sql`.
 
-## What the online prototype supports
+## Online features included
 
-- server room list and room creation/joining;
-- anonymous temporary player sessions;
-- Realtime player presence and 2D position in a shared scene;
-- persistent room chat, faction channel, and location chat.
+- Shared room browser, room creation, joining, and owner auto-join.
+- Anonymous player identity; no email or password form.
+- Realtime player Presence and 2D coordinates.
+- Persistent server-wide, faction, and current-location chat.
+- Server-side player-name resolution for chat; the message sender cannot choose a different name per message.
+- Room capacity and stale-session cleanup.
+- Database-side shared stash functions with password-hash support.
 
-## Not yet synchronized
+## One project setting to verify
 
-Inventories, quest progress, NPC state, sleep, combat outcomes and the full world simulation remain local to each browser. This is a room/presence/chat prototype, not yet an authoritative shared world or a dedicated game server. Region is a room label, not a separate physical server.
+The Supabase dashboard setting for **Authentication → Sign In / Providers → Anonymous Sign-Ins** must be ON. The game uses `signInAnonymously()` and does not request player email or password. The private Presence design expects **Realtime → Settings → Allow public access** to be OFF. These dashboard toggles cannot be read or changed through the database migration, so verify them once in the owner dashboard.
+
+## What is not a shared authoritative world yet
+
+This is a room/presence/chat multiplayer layer, not a dedicated simulation server. Character inventory, quest progress, NPC state, sleeping, local game time, and most game events still belong to each browser save. The 2D players and chat are synchronized; the entire game world is not.
 
 ## Run locally
 
-Serve this folder over HTTP/HTTPS (ES modules and service workers require a web server):
+Serve the folder over HTTP/HTTPS (ES modules and service workers require a web server):
 
 ```bash
 python -m http.server 8000
@@ -53,4 +57,4 @@ Then open `http://localhost:8000`.
 npm test
 ```
 
-See `SUPABASE_SETUP_RU.md` for the owner-only one-time setup and `CHANGELOG_v4.6.2.md` for this release.
+See `SUPABASE_SETUP_RU.md` for the concise owner setup checklist and `CHANGELOG_v4.6.3.md` for release notes.

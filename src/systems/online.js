@@ -1,6 +1,6 @@
 import { ONLINE_CONFIG, isOnlineConfigured } from '../config/online-config.js';
 
-const SUPABASE_MODULE_URL = 'https://esm.sh/@supabase/supabase-js@2';
+const SUPABASE_MODULE_URL = 'https://esm.sh/@supabase/supabase-js@2.120.0';
 
 let client = null;
 let presenceChannel = null;
@@ -8,6 +8,7 @@ let chatRealtimeChannel = null;
 let activePlayerId = null;
 let latestPresence = null;
 let presenceTimer = null;
+let heartbeatTimer = null;
 let onPlayersChanged = null;
 let onChatMessage = null;
 let activeServerId = null;
@@ -21,7 +22,8 @@ function normalizeServer(row) {
   return {
     id: String(row.id), name: String(row.name || 'Без названия'),
     region: String(row.region || 'EU'), maxPlayers: Number(row.max_players || 16),
-    createdAt: row.created_at || null, ownerName: String(row.owner_name || 'Сталкер')
+    createdAt: row.created_at || null, ownerName: String(row.owner_name || 'Сталкер'),
+    onlinePlayers: Number(row.online_players ?? row.onlinePlayers ?? 0)
   };
 }
 
@@ -104,7 +106,7 @@ export function isDefaultOnlineConfigured() { return isOnlineConfigured(); }
 
 export async function connectConfiguredSupabase() {
   if (!isOnlineConfigured()) {
-    throw new Error('Общий онлайн-сервер ещё не подключён владельцем игры. Игрокам URL и ключ вводить не нужно.');
+    throw new Error('Общий онлайн-сервер пока не настроен в этой сборке. Обнови игру до последней версии.');
   }
   return connectSupabase(ONLINE_CONFIG.projectUrl, ONLINE_CONFIG.publishableKey);
 }
@@ -112,9 +114,7 @@ export async function connectConfiguredSupabase() {
 
 export async function refreshOnlineServers() {
   if (!client) throw new Error('Сначала подключись к Supabase.');
-  const { data, error } = await client.from('game_servers')
-    .select('id,name,region,max_players,created_at,owner_name')
-    .order('created_at', { ascending: false }).limit(50);
+  const { data, error } = await client.rpc('list_game_servers');
   if (error) throw new Error(mapSupabaseError(error, 'Не удалось загрузить серверы'));
   return (data || []).map(normalizeServer);
 }
@@ -172,38 +172,52 @@ async function loadRecentOnlineChat() {
 export async function joinOnlineServer(serverId, player, callbacks = {}) {
   if (!client) throw new Error('Сначала подключись к Supabase.');
   await leaveOnlineServer();
-  activeServerId = String(serverId);
-  activePlayerId = String(player.player_id || globalThis.crypto?.randomUUID?.() || `player-${Date.now()}`);
-  activeFaction = String(player.faction || 'loner');
-  activeLocationId = player.location_id || null;
-  onPlayersChanged = callbacks.onPlayersChanged || null;
-  onChatMessage = callbacks.onChatMessage || null;
+  try {
+    activeServerId = String(serverId);
+    activePlayerId = String(player.player_id || globalThis.crypto?.randomUUID?.() || `player-${Date.now()}`);
+    activeFaction = String(player.faction || 'loner');
+    activeLocationId = player.location_id || null;
+    onPlayersChanged = callbacks.onPlayersChanged || null;
+    onChatMessage = callbacks.onChatMessage || null;
 
-  const { error: profileError } = await client.rpc('set_online_context', {
-    p_server_id: activeServerId, p_location_id: activeLocationId,
-    p_area_id: player.current_area_id || null, p_player_name: String(player.player_name || 'Сталкер').slice(0, 32),
-    p_faction: activeFaction
-  });
-  if (profileError) throw new Error(mapSupabaseError(profileError, 'Не удалось зарегистрировать онлайн-профиль'));
+    const { error: profileError } = await client.rpc('set_online_context', {
+      p_server_id: activeServerId, p_location_id: activeLocationId,
+      p_area_id: player.current_area_id || null, p_player_name: String(player.player_name || 'Сталкер').slice(0, 32),
+      p_faction: activeFaction
+    });
+    if (profileError) throw new Error(mapSupabaseError(profileError, 'Не удалось зарегистрировать онлайн-профиль'));
 
-  presenceChannel = client.channel(`cordon-server-${activeServerId}`, {
-    config: { private: true, presence: { key: activePlayerId } }
-  });
-  presenceChannel.on('presence', { event: 'sync' }, () => onPlayersChanged?.(readPresence()));
-  await subscribeChannel(presenceChannel, 'список игроков');
-  await presenceChannel.track({ ...player, player_id: activePlayerId, joined_at: new Date().toISOString() });
-  onPlayersChanged?.(readPresence());
+    presenceChannel = client.channel(`cordon-server-${activeServerId}`, {
+      config: { private: true, presence: { key: activePlayerId } }
+    });
+    presenceChannel.on('presence', { event: 'sync' }, () => onPlayersChanged?.(readPresence()));
+    await subscribeChannel(presenceChannel, 'список игроков');
+    await presenceChannel.track({ ...player, player_id: activePlayerId, joined_at: new Date().toISOString() });
+    onPlayersChanged?.(readPresence());
 
-  chatRealtimeChannel = client.channel(`cordon-chat-db-${activeServerId}`);
-  chatRealtimeChannel.on('postgres_changes', {
-    event: 'INSERT', schema: 'public', table: 'game_chat_messages', filter: `server_id=eq.${activeServerId}`
-  }, payload => {
-    if (payload?.new && onChatMessage) onChatMessage(normalizeChatMessage(payload.new));
-  });
-  await subscribeChannel(chatRealtimeChannel, 'чат сервера');
-  lastContextKey = [activeServerId, activeFaction, activeLocationId || '', player.current_area_id || ''].join('|');
-  const chat = await loadRecentOnlineChat();
-  return { playerId: activePlayerId, players: readPresence(), chat };
+    if (heartbeatTimer) clearInterval(heartbeatTimer);
+    heartbeatTimer = setInterval(async () => {
+      if (!client || !activeServerId) return;
+      try {
+        const { error } = await client.rpc('heartbeat_online_profile', { p_server_id: activeServerId });
+        if (error) console.warn('Online heartbeat failed:', mapSupabaseError(error));
+      } catch (error) { console.warn('Online heartbeat failed:', mapSupabaseError(error)); }
+    }, 30000);
+
+    chatRealtimeChannel = client.channel(`cordon-chat-db-${activeServerId}`);
+    chatRealtimeChannel.on('postgres_changes', {
+      event: 'INSERT', schema: 'public', table: 'game_chat_messages', filter: `server_id=eq.${activeServerId}`
+    }, payload => {
+      if (payload?.new && onChatMessage) onChatMessage(normalizeChatMessage(payload.new));
+    });
+    await subscribeChannel(chatRealtimeChannel, 'чат сервера');
+    lastContextKey = [activeServerId, activeFaction, activeLocationId || '', player.current_area_id || ''].join('|');
+    const chat = await loadRecentOnlineChat();
+    return { playerId: activePlayerId, players: readPresence(), chat };
+  } catch (error) {
+    await leaveOnlineServer();
+    throw error;
+  }
 }
 
 export async function updateOnlinePresence(player) {
@@ -293,6 +307,13 @@ export async function mutateOnlineStash(stashId, action, itemId = '', quantity =
 
 export async function leaveOnlineServer() {
   if (presenceTimer) { clearTimeout(presenceTimer); presenceTimer = null; }
+  if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+  if (client && activeServerId) {
+    try {
+      const { error } = await client.rpc('leave_online_server');
+      if (error) console.warn('Online leave profile update failed:', mapSupabaseError(error));
+    } catch (error) { console.warn('Online leave profile update failed:', mapSupabaseError(error)); }
+  }
   latestPresence = null;
   const channels = [chatRealtimeChannel, presenceChannel].filter(Boolean);
   chatRealtimeChannel = null; presenceChannel = null;

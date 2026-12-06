@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cordon-pda-v4620-no-player-credentials';
+const CACHE_NAME = 'cordon-pda-v4631-supabase-live';
 const APP_SHELL = [
   "./",
   "./index.html",

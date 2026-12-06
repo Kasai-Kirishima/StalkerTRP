@@ -197,7 +197,10 @@ create table if not exists public.world_stashes (
   check ((bag_type = 'secure' and is_locked and password_hash is not null) or (bag_type = 'open' and not is_locked and password_hash is null))
 );
 alter table public.world_stashes enable row level security;
--- No direct table policies: all reads/writes must use the RPCs below.
+-- Direct table access is always denied; all operations use validated RPCs below.
+drop policy if exists "No direct stash table access" on public.world_stashes;
+create policy "No direct stash table access" on public.world_stashes
+  for all to authenticated using (false) with check (false);
 
 create or replace function public.list_world_stashes(p_server_id uuid, p_location_id text)
 returns table(id uuid, title text, owner_name text, locked boolean, bag_type text, item_count integer, area_id text)
@@ -305,3 +308,148 @@ grant execute on function public.mutate_world_stash(uuid,text,text,integer,text)
 -- Enable Realtime in the Supabase dashboard. The SQL above adds persistent chat
 -- to supabase_realtime; private Presence uses the RLS policies created above.
 -- Enable Anonymous Sign-Ins under Authentication -> Sign In / Providers.
+
+-- ------------------------------------------------------------
+-- v4.6.3: live server list, capacity, heartbeat and clean leave.
+-- Keep these as SECURITY DEFINER RPCs with a fixed search_path;
+-- every call verifies auth.uid() and is granted only to authenticated.
+-- ------------------------------------------------------------
+create or replace function public.list_game_servers()
+returns table (
+  id uuid, name text, region text, max_players integer,
+  created_at timestamptz, owner_name text, online_players bigint
+)
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+begin
+  if auth.uid() is null then raise exception 'Нужна авторизация игрока.'; end if;
+  return query
+  select s.id, s.name, s.region, s.max_players, s.created_at, s.owner_name,
+         count(p.user_id)::bigint
+    from public.game_servers s
+    left join public.online_profiles p
+      on p.server_id=s.id and p.updated_at > now()-interval '90 seconds'
+   group by s.id
+   order by s.created_at desc
+   limit 50;
+end;
+$$;
+revoke all on function public.list_game_servers() from public, anon;
+grant execute on function public.list_game_servers() to authenticated;
+
+create or replace function public.heartbeat_online_profile(p_server_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+begin
+  if auth.uid() is null then raise exception 'Нужна авторизация игрока.'; end if;
+  update public.online_profiles set updated_at=now()
+   where user_id=auth.uid() and server_id=p_server_id;
+  if not found then raise exception 'Профиль игрока не найден на этом сервере.'; end if;
+end;
+$$;
+revoke all on function public.heartbeat_online_profile(uuid) from public, anon;
+grant execute on function public.heartbeat_online_profile(uuid) to authenticated;
+
+create or replace function public.leave_online_server()
+returns void
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+begin
+  if auth.uid() is null then raise exception 'Нужна авторизация игрока.'; end if;
+  update public.online_profiles
+     set server_id=null, location_id=null, area_id=null, updated_at=now()
+   where user_id=auth.uid();
+end;
+$$;
+revoke all on function public.leave_online_server() from public, anon;
+grant execute on function public.leave_online_server() to authenticated;
+
+create or replace function public.set_online_context(
+  p_server_id uuid, p_location_id text, p_area_id text, p_player_name text, p_faction text
+) returns void
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare v_server public.game_servers; v_active_players integer;
+begin
+  if auth.uid() is null then raise exception 'Нужна авторизация Supabase.'; end if;
+  if p_faction not in ('loner','bandit','military') then raise exception 'Неизвестная группировка.'; end if;
+  if p_location_id is not null and p_location_id !~ '^[a-z0-9-]{1,48}$' then raise exception 'Некорректный идентификатор локации.'; end if;
+  if p_area_id is not null and p_area_id !~ '^[a-z0-9-]{1,64}$' then raise exception 'Некорректный идентификатор подлокации.'; end if;
+
+  select * into v_server from public.game_servers where id=p_server_id for update;
+  if v_server.id is null then raise exception 'Сервер не найден. Обнови список серверов.'; end if;
+
+  select count(*)::integer into v_active_players
+    from public.online_profiles p
+   where p.server_id=p_server_id and p.user_id<>auth.uid()
+     and p.updated_at > now()-interval '90 seconds';
+  if v_active_players >= v_server.max_players then raise exception 'На сервере нет свободных мест.'; end if;
+
+  insert into public.online_profiles(user_id,player_name,faction,server_id,location_id,area_id,updated_at)
+  values(auth.uid(),left(regexp_replace(coalesce(nullif(trim(p_player_name),''),'Сталкер'),'[<>]','','g'),32),p_faction,p_server_id,p_location_id,p_area_id,now())
+  on conflict(user_id) do update set
+    player_name=excluded.player_name, faction=excluded.faction,
+    server_id=excluded.server_id, location_id=excluded.location_id,
+    area_id=excluded.area_id, updated_at=now();
+end;
+$$;
+revoke all on function public.set_online_context(uuid,text,text,text,text) from public, anon;
+grant execute on function public.set_online_context(uuid,text,text,text,text) to authenticated;
+
+-- Server-side chat identity is authoritative: clients cannot impersonate a different display name.
+create or replace function public.send_game_chat(
+  p_scope text, p_text text, p_player_name text default 'Сталкер'
+) returns public.game_chat_messages
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_profile public.online_profiles;
+  v_message public.game_chat_messages;
+  v_text text := btrim(coalesce(p_text,''));
+  v_scope text := coalesce(p_scope,'global');
+begin
+  if auth.uid() is null then raise exception 'Нужна авторизация Supabase.'; end if;
+  select * into v_profile from public.online_profiles where user_id=auth.uid();
+  if v_profile.user_id is null or v_profile.server_id is null then raise exception 'Сначала войди на игровой сервер.'; end if;
+  if v_scope not in ('global','faction','location') then raise exception 'Неизвестный канал чата.'; end if;
+  if v_scope='location' and v_profile.location_id is null then raise exception 'Сначала войди в игровую локацию.'; end if;
+  if char_length(v_text)<1 or char_length(v_text)>240 then raise exception 'Сообщение должно быть длиной от 1 до 240 символов.'; end if;
+  if v_text ~* '(https?://|www[.]|[[:alnum:]._%+-]+@[[:alnum:].-]+[.][[:alpha:]]{2,})' then raise exception 'Ссылки и адреса электронной почты отключены.'; end if;
+  if v_text ~ '([+]?[0-9][0-9 ()-]{8,}[0-9])' then raise exception 'Не отправляй личные номера телефонов в игровой чат.'; end if;
+  if exists(select 1 from public.game_chat_messages m where m.user_id=auth.uid() and m.created_at>now()-interval '1500 milliseconds') then
+    raise exception 'Не отправляй сообщения слишком часто.';
+  end if;
+  insert into public.game_chat_messages(server_id,user_id,player_name,faction,scope,location_id,body)
+  values(v_profile.server_id,auth.uid(),left(v_profile.player_name,32),v_profile.faction,v_scope,
+         case when v_scope='location' then v_profile.location_id else null end,v_text)
+  returning * into v_message;
+  return v_message;
+end;
+$$;
+revoke all on function public.send_game_chat(text,text,text) from public, anon;
+grant execute on function public.send_game_chat(text,text,text) to authenticated;
+
+alter function public.create_world_stash(uuid,text,text,text,text,text) set search_path=pg_catalog,public,extensions;
+alter function public.list_world_stashes(uuid,text) set search_path=pg_catalog,public;
+alter function public.mutate_world_stash(uuid,text,text,integer,text) set search_path=pg_catalog,public,extensions;
+alter function public.read_world_stash(uuid,text) set search_path=pg_catalog,public,extensions;
+alter function public.send_game_chat(text,text,text) set search_path=pg_catalog,public;
+alter function public.set_online_context(uuid,text,text,text,text) set search_path=pg_catalog,public;
+
+create index if not exists online_profiles_server_updated_idx on public.online_profiles(server_id,updated_at desc);
+create index if not exists game_chat_messages_user_created_idx on public.game_chat_messages(user_id,created_at desc);
+
+create index if not exists game_servers_owner_id_idx on public.game_servers(owner_id);
+create index if not exists world_stashes_owner_id_idx on public.world_stashes(owner_id);
+create index if not exists world_stashes_server_id_idx on public.world_stashes(server_id);
