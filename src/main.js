@@ -13,13 +13,15 @@ import { toggleArtifactBelt, removeArtifactFromBelt, repairItemCondition, ensure
 import { moveScenePlayer, ensureScenePosition } from './systems/movement.js';
 import { togglePda } from './systems/pda-navigation.js';
 import { advanceNavigation, navigateTo, clearNavigationTarget } from './systems/navigation.js';
-import { connectSupabase, createOnlineServer, refreshOnlineServers, joinOnlineServer, leaveOnlineServer, disconnectSupabase, updateOnlinePresence, sendOnlineChat } from './systems/online.js';
+import { connectConfiguredSupabase, isDefaultOnlineConfigured, createOnlineServer, refreshOnlineServers, joinOnlineServer, leaveOnlineServer, disconnectSupabase, updateOnlinePresence, sendOnlineChat } from './systems/online.js';
 
 const root = document.getElementById('app');
 let state = loadState();
 state.screen = 'menu';
 state.settings.weaponHudSide ||= 'right';
-state.online = { connected:false, status:'', error:'', servers:[], players:[], chat:[], currentServer:null, playerId:state.online?.playerId||'', chatScope:state.online?.chatScope||'global' };
+state.online = { configured:isDefaultOnlineConfigured(), connecting:false, connected:false, status:'', error:'', servers:[], players:[], chat:[], currentServer:null, playerId:state.online?.playerId||'', chatScope:state.online?.chatScope||'global' };
+delete state.settings.supabaseUrl;
+delete state.settings.supabaseAnonKey;
 delete state.settings.controlScheme;
 delete state.settings.npcAiEndpoint;
 state.ui = { ...(state.ui||{}), tab:'location', pdaOpen:false, modal:null, notification:'', tradeNpcId:null, mapLocationId:null, encyclopediaCategory:state.ui?.encyclopediaCategory||'locations', helpTopic:state.ui?.helpTopic||'basics' };
@@ -465,26 +467,41 @@ root.addEventListener('click', (event) => {
   const id=button.dataset.id;
   const tab=button.dataset.tab;
 
-  if (action==='online-open') { previousScreen=state.screen; state.screen='online'; state.ui.modal=null; render(); return; }
+  if (action==='online-open') {
+    previousScreen=state.screen; state.screen='online'; state.ui.modal=null;
+    state.online.configured=isDefaultOnlineConfigured(); render();
+    if (state.online.configured && !state.online.connected && !state.online.connecting) {
+      state.online.connecting=true; state.online.status='Автоматически подключаюсь к игровому серверу…'; state.online.error=''; render();
+      (async()=>{ try {
+        const servers=await connectConfiguredSupabase();
+        state.online.connected=true; state.online.currentServer=null; state.online.players=[];
+        state.online.servers=servers; state.online.status=`Подключено. Найдено серверов: ${servers.length}.`; state.online.error='';
+      } catch(error) { state.online.error=error?.message||'Не удалось подключиться к игровому серверу.'; state.online.status=''; }
+        finally { state.online.connecting=false; }
+        render();
+      })();
+    } else if (state.online.connected) {
+      (async()=>{ try { state.online.servers=await refreshOnlineServers(); state.online.status=`Список обновлён. Серверов: ${state.online.servers.length}.`; state.online.error=''; } catch(error) { state.online.error=error?.message||'Не удалось обновить серверы.'; } render(); })();
+    }
+    return;
+  }
   if (action==='online-back') { state.screen=previousScreen==='online'?'menu':(previousScreen||'menu'); render(); persist(); return; }
   if (action==='online-connect') {
-    const url=document.getElementById('supabase-url')?.value?.trim()||'';
-    const key=document.getElementById('supabase-anon-key')?.value?.trim()||'';
-    state.online.error=''; state.online.status=state.online.connected?'Обновляю список серверов…':'Подключение к Supabase…'; render();
+    state.online.error=''; state.online.connecting=!state.online.connected;
+    state.online.status=state.online.connected?'Обновляю список серверов…':'Подключаюсь к игровому серверу…'; render();
     (async()=>{ try {
       if (state.online.connected) {
-        const servers=await refreshOnlineServers();
-        state.online.servers=servers;
-        state.online.status=`Список обновлён. Серверов: ${servers.length}.`;
+        state.online.servers=await refreshOnlineServers();
+        state.online.status=`Список обновлён. Серверов: ${state.online.servers.length}.`;
       } else {
-        const servers=await connectSupabase(url,key);
-        state.settings.supabaseUrl=url; state.settings.supabaseAnonKey=key;
+        const servers=await connectConfiguredSupabase();
         state.online.connected=true; state.online.currentServer=null; state.online.players=[];
         state.online.servers=servers; state.online.status=`Подключено. Найдено серверов: ${servers.length}.`;
       }
       state.online.error='';
-    } catch(error) { state.online.error=error?.message||'Не удалось подключиться к Supabase.'; state.online.status=''; }
-      persist(); render();
+    } catch(error) { state.online.error=error?.message||'Не удалось подключиться к игровому серверу.'; state.online.status=''; }
+      finally { state.online.connecting=false; }
+      render();
     })(); return;
   }
   if (action==='online-create') {
@@ -1050,6 +1067,6 @@ setInterval(()=>{
   updateClockDisplays();
 },15000);
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=4600').catch(()=>{}));
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=4620').catch(()=>{}));
 }
 render();

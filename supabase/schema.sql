@@ -155,7 +155,9 @@ end $$;
 -- 4) Private Presence channel for players on the same server.
 -- Realtime -> Allow public access must be OFF in project settings.
 -- ------------------------------------------------------------
-alter table realtime.messages enable row level security;
+-- Supabase already enables RLS on realtime.messages.
+-- Do not ALTER TABLE here: Supabase owns this internal table.
+-- Managing policies below is supported without changing table ownership.
 drop policy if exists "Cordon members can receive own server channels" on realtime.messages;
 drop policy if exists "Cordon members can send own server channels" on realtime.messages;
 drop policy if exists "Cordon players can receive server presence" on realtime.messages;

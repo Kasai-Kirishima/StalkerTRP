@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { validateSupabaseConfig, validateChatText } from '../src/systems/online.js';
+import { validateSupabaseConfig, validateChatText, isDefaultOnlineConfigured } from '../src/systems/online.js';
+import { renderOnline } from '../src/ui/views.js';
 
 assert.equal(validateSupabaseConfig('https://example.supabase.co', 'sb_publishable_123456789012345678901234'), null,
   'a public Supabase publishable key should be accepted');
@@ -37,3 +38,13 @@ assert.match(main, /joined\.chat/, 'the game must load persistent chat history o
 assert.match(views, /scene-actor-online/, 'online players must appear in the 2D scene');
 assert.match(views, /сохраняемый чат/i, 'the online screen must describe persistent chat');
 console.log('Supabase online tests passed.');
+
+assert.equal(isDefaultOnlineConfigured(), false, 'this archive must not pretend a hosted project was provisioned');
+const onlineMarkup = renderOnline({ online: { configured:false, connected:false, connecting:false, servers:[], players:[], chat:[], error:'', status:'' } });
+assert.ok(!onlineMarkup.includes('supabase-url') && !onlineMarkup.includes('supabase-anon-key'), 'players must not be asked to enter Supabase URL or key');
+assert.ok(onlineMarkup.includes('Игроку не нужно вводить адреса или ключи'), 'online screen must explain automatic shared-backend connection');
+assert.ok(onlineMarkup.includes('Общий сервер ещё не размещён'), 'unconfigured deployment must show a truthful setup notice');
+const mainWithoutPlayerConfig = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+assert.ok(!mainWithoutPlayerConfig.includes('state.settings.supabaseUrl='), "the player local save must not store project URLs");
+assert.ok(!mainWithoutPlayerConfig.includes('state.settings.supabaseAnonKey='), "the player local save must not store API keys");
+console.log('No-player-configuration tests passed.');

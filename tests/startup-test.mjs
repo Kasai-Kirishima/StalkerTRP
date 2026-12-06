@@ -29,3 +29,10 @@ listeners.click({target:{closest:()=>playButton}});
 assert.ok(root.innerHTML.includes('data-action="create-character"'),'Play action should switch to the character selection screen');
 assert.ok(root.innerHTML.includes('Выбор персонажа'),'character selection screen should render after the Play action');
 console.log('Startup test passed: main menu renders, Play opens character selection, and no runtime ReferenceError occurs.');
+
+const onlineButton={disabled:false,dataset:{action:'online-open',id:'',tab:''}};
+listeners.click({target:{closest:()=>onlineButton}});
+assert.ok(root.innerHTML.includes('Игровая сеть'),'online screen should open');
+assert.ok(!root.innerHTML.includes('id=\"supabase-url\"')&&!root.innerHTML.includes('id=\"supabase-anon-key\"'),'online screen must not expose per-player credential fields');
+assert.ok(root.innerHTML.includes('Общий сервер ещё не размещён'),'blank backend config should be disclosed instead of faking a connection');
+console.log('No-player-credentials UI test passed.');

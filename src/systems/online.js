@@ -1,3 +1,5 @@
+import { ONLINE_CONFIG, isOnlineConfigured } from '../config/online-config.js';
+
 const SUPABASE_MODULE_URL = 'https://esm.sh/@supabase/supabase-js@2';
 
 let client = null;
@@ -97,6 +99,16 @@ export async function connectSupabase(url, anonKey) {
 }
 
 export function isSupabaseConnected() { return !!client; }
+
+export function isDefaultOnlineConfigured() { return isOnlineConfigured(); }
+
+export async function connectConfiguredSupabase() {
+  if (!isOnlineConfigured()) {
+    throw new Error('Общий онлайн-сервер ещё не подключён владельцем игры. Игрокам URL и ключ вводить не нужно.');
+  }
+  return connectSupabase(ONLINE_CONFIG.projectUrl, ONLINE_CONFIG.publishableKey);
+}
+
 
 export async function refreshOnlineServers() {
   if (!client) throw new Error('Сначала подключись к Supabase.');
